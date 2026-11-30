@@ -241,7 +241,8 @@ def test_scrape_degrades_to_serial_on_parallel_block(tmp_path, monkeypatch, caps
             if calls["n"] <= 16:      # the parallel phase: everything blocked
                 raise OSError("connection refused")
         return ("<td>Program Status:</td><td>Open</td><td>.</td>"
-                if "GetProgramInfo" in url else "<div>none</div>")
+                if "GetProgramInfo" in url
+                else "<div>This program has no inspection history to view</div>")
     monkeypatch.setattr(fo, "_get_page", flaky)
     done = fo.scrape_profiles(delay=0, workers=4)
     out = capsys.readouterr().out
