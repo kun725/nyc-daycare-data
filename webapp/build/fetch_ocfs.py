@@ -256,6 +256,21 @@ def _parse_info_v2(page):
 # YEAR_TMPL was defined for exactly this and never called.
 HISTORY_YEARS = 3          # prior calendar years held besides the current one
 YEAR_SETTLE = "-02-15"     # a year is final once read on or after Feb 15 of the next
+# 2026-11-29: an empty year page is not proof of an empty year. Provider 860493
+# (licensed 2020) was read on 2026-11-23 and stamped with no visit before 2026;
+# six days later the state's 2025 page listed five visits and its 2024 page
+# three. Four neighbours in the same crawl hour had the same hole. So a year
+# that came back with no visit stays due until a crawl on a LATER day finds it
+# empty again, and a page that carries neither a visit nor the state's own
+# "no inspection history" sentence is a failed read, not an empty year.
+EMPTY_CONFIRM = 2
+NO_HISTORY_MARK = "no inspection history"
+# The cause, seen live 2026-11-29 on provider 72070: the state's app answers
+# some requests with a redirect to its own /Home/Error page ("An error occurred
+# while processing your request"), HTTP 200. That page has no visits on it, so
+# it read as an empty year. For 72070 every page errors, every time; such a
+# provider is retried on this spacing, not on every run.
+SUSPECT_RETRY_DAYS = 3
 
 
 def _today():
@@ -269,9 +284,46 @@ def _years_due(entry, today):
     read = entry.get("hist_years") or {}
     due = []
     for y in range(today.year - 1, today.year - HISTORY_YEARS - 1, -1):
-        if (read.get(str(y)) or "") < f"{y + 1}{YEAR_SETTLE}":
+        if (read.get(str(y)) or "") < f"{y + 1}{YEAR_SETTLE}" or _year_unconfirmed(entry, y):
             due.append(y)
     return due
+
+
+def _holds_year(entry, y):
+    return any((i.get("date") or "").startswith(str(y))
+               for i in entry.get("inspections") or [])
+
+
+def _empty_reads(entry, y):
+    """Crawls, on separate days, that found year y's page empty. Entries
+    written before the count existed carry a stamp only: that read counts once."""
+    he = entry.get("hist_empty") or {}
+    if str(y) in he:
+        return int(he[str(y)])
+    return 1 if str(y) in (entry.get("hist_years") or {}) else 0
+
+
+def _year_unconfirmed(entry, y):
+    """We hold no visit for year y and have not yet seen its page empty twice."""
+    return not _holds_year(entry, y) and _empty_reads(entry, y) < EMPTY_CONFIRM
+
+
+def _suspect_empty(entry, rec, today):
+    """A provider open before a recent year that holds no visit in it, on one
+    read only. These are re-read at the next crawl instead of waiting out the
+    refresh window: an inspected program with a blank year is the shape of the
+    2026-11-23 hole."""
+    if not entry or not entry.get("fetched_at"):
+        return False
+    if entry["fetched_at"][:10] > (today - _dt.timedelta(days=SUSPECT_RETRY_DAYS)).isoformat():
+        return False
+    if entry.get("history_unreadable"):
+        return True                 # the state's page errored last time: ask again
+    opened = str((rec or {}).get("opened_date") or (rec or {}).get("license_issue_date") or "")[:4]
+    if not opened.isdigit():
+        return False
+    return any(int(opened) < y and _year_unconfirmed(entry, y)
+               for y in (today.year - 1, today.year - 2))
 
 
 def _parse_history_v2(page):
@@ -502,20 +554,25 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
     if os.path.exists(OUT):
         registry = json.load(open(OUT, encoding="utf-8"))
     fids = []
+    rec_of = {}
     for rec in registry.values():
         fid = "".join(c for c in str(rec.get("facility_id") or "") if c.isdigit())
         if fid and (rec.get("program_type") in ("FDC", "GFDC")):
             fids.append(fid)
+            rec_of[fid] = rec
     if refresh_days:
         # Providers crawled inside the window are not due — steady-state
         # nights only touch the stale slice instead of the whole fleet.
         cutoff = (_dt.datetime.now(_dt.timezone.utc)
                   - _dt.timedelta(days=refresh_days)).isoformat()
         total_known = len(fids)
+        _tq = _today()
+        suspects = {f for f in fids if _suspect_empty(cache.get(f), rec_of.get(f), _tq)}
         fids = [f for f in fids
-                if ((cache.get(f) or {}).get("fetched_at") or "") < cutoff]
+                if ((cache.get(f) or {}).get("fetched_at") or "") < cutoff or f in suspects]
         print(f"due for crawl: {len(fids)} of {total_known} "
-              f"(refresh window {refresh_days}d)")
+              f"(refresh window {refresh_days}d; {len(suspects)} hold a blank recent "
+              f"year on one read and are re-read now)")
     # new/never-crawled first, then stalest
     def prio(f):
         e = cache.get(f) or {}
@@ -549,7 +606,16 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         _chk_local = {}
         info = _parse_info_v2(_get_page(INFO_TMPL.format(fid)))
         time.sleep(delay)
-        visits = _parse_history_v2(_get_page(HIST_TMPL.format(fid)))
+        _hpage = _get_page(HIST_TMPL.format(fid))
+        visits = _parse_history_v2(_hpage)
+        # The state's own history page gave neither a visit nor its "no
+        # inspection history" sentence: its app errored for this provider.
+        # Keep what we hold and say so on the record instead of reading the
+        # error page as "never inspected".
+        if not visits and NO_HISTORY_MARK not in _hpage.lower():
+            entry["history_unreadable"] = _today().isoformat()
+        else:
+            entry.pop("history_unreadable", None)
         time.sleep(delay)
         # Prior years live on their own pages (see HISTORY_YEARS). A year whose
         # page cannot be read stays due and is tried again next crawl; it never
@@ -558,9 +624,17 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         this_year = str(today.year)
         yr = {"read": 0, "failed": 0}
         years_ok = []
+        years_blank = set()
         for y in _years_due(entry, today):
             try:
-                visits += _parse_history_v2(_get_page(YEAR_TMPL.format(fid, y)))
+                _ypage = _get_page(YEAR_TMPL.format(fid, y))
+                _yvis = _parse_history_v2(_ypage)
+                if not _yvis and NO_HISTORY_MARK not in _ypage.lower():
+                    raise ValueError("year page carries neither a visit nor the "
+                                     "state's no-history sentence")
+                if not any(v["date"].startswith(str(y)) for v in _yvis):
+                    years_blank.add(y)
+                visits += _yvis
                 years_ok.append(y)
                 yr["read"] += 1
             except Exception:
@@ -642,10 +716,22 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         # detail; otherwise it stays due and the pending visits are retried.
         if years_ok:
             hy = dict(entry.get("hist_years") or {})
+            he = dict(entry.get("hist_empty") or {})
             for y in years_ok:
-                if str(y) not in years_pending:
-                    hy[str(y)] = today.isoformat()
+                if str(y) in years_pending:
+                    continue
+                if y in years_blank and not _holds_year(entry, y):
+                    # A second empty read counts only on a later day than the first.
+                    if hy.get(str(y)) != today.isoformat():
+                        he[str(y)] = _empty_reads(entry, y) + 1
+                else:
+                    he.pop(str(y), None)
+                hy[str(y)] = today.isoformat()
             entry["hist_years"] = hy
+            if he:
+                entry["hist_empty"] = he
+            else:
+                entry.pop("hist_empty", None)
         entry["inspections"].sort(key=lambda i: i.get("date") or "", reverse=True)
         entry["last_inspection"] = (entry["inspections"][0]["date"]
                                     if entry["inspections"] else None)
@@ -772,15 +858,31 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
     # number is the state of the data, not of this run.
     _tdy = _today()
     _with = [e for e in cache.values() if e.get("inspections")]
-    _full = sum(1 for e in _with if not _years_due(e, _tdy))
+    _prior = range(_tdy.year - HISTORY_YEARS, _tdy.year)
+    _full = sum(1 for e in _with
+                if all(str(y) in (e.get("hist_years") or {}) for y in _prior))
+    _unconf = sum(1 for e in _with for y in _prior
+                  if str(y) in (e.get("hist_years") or {}) and _year_unconfirmed(e, y))
     _cur_only = sum(1 for e in _with
                     if min(i.get("date") or "9" for i in e["inspections"]) >= str(_tdy.year))
     print(f"prior-year history: {_yr['read']} year pages read, {_yr['failed']} failed this run; "
           f"{_full} of {len(_with)} providers hold all {HISTORY_YEARS} prior years; "
-          f"{_cur_only} hold no visit before {_tdy.year}.")
+          f"{_cur_only} hold no visit before {_tdy.year}; "
+          f"{_unconf} blank years wait for a second read; "
+          f"{sum(1 for e in cache.values() if e.get('history_unreadable'))} providers' "
+          f"state history page did not load.")
     if _yr["read"] + _yr["failed"] >= 20 and _yr["failed"] > 0.5 * (_yr["read"] + _yr["failed"]):
         print(f"::error title=OCFS per-year history failing::{_yr['failed']} of "
               f"{_yr['read'] + _yr['failed']} per-year pages failed. Earlier years are NOT filling in.")
+        sys.exit(3)
+    # The state's error page comes back HTTP 200, so a day when its app is down
+    # looks like a clean crawl of programs with no history. Count it and stop.
+    _unread_now = sum(1 for f in fids if (cache.get(f) or {}).get("history_unreadable")
+                      == _tdy.isoformat() and ((cache.get(f) or {}).get("fetched_at") or "")[:10]
+                      >= _tdy.isoformat())
+    if total >= 20 and _unread_now > 0.5 * total:
+        print(f"::error title=OCFS history pages erroring::{_unread_now} of {total} providers "
+              "crawled got the state's error page instead of a history. Histories are NOT updating.")
         sys.exit(3)
     # Crawl-health gate: mass failure must be LOUD (the Aug-12 route move
     # 404ed every fetch for a month in silence).
