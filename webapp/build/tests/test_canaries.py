@@ -183,3 +183,19 @@ def test_published_resource_links_resolve():
         except Exception as e:
             dead.append(f"{url} -> {type(e).__name__}: {e}")
     assert not dead, dead
+
+
+def test_water_lead_route_still_answers_with_a_result():
+    """DOHMH Child Care Connect, the page that carries the water-lead result.
+
+    On 2026-11-04 the city changed how this page is reached; the old GET kept
+    answering HTTP 200 with an empty shell, so a status check saw nothing
+    wrong for 27 days. This asks for a center that has a published result and
+    requires the result itself.
+    """
+    import fetch_water_lead as wl
+    done, _elev, outcome = wl.fetch_one("DC2027")
+    assert outcome == wl.READ, (
+        f"the water-lead page for DC2027 came back {outcome!r}; the route or "
+        "the page's wording has changed again")
+    assert done is True

@@ -238,6 +238,43 @@ def mint_missing_prek(sites_by_key):
           f"(by borough: {by_boro})")
 
 
+# ── Never replace a full directory with a partial one (2026-12-01) ──────────
+# A pull that stopped early still cleared the 500-site floor and was written.
+# Measured on the built site: programs carrying the current-directory fields
+# fell from 1,918 to 114 on 2026-10-28, 236 on 11-03, 840 on 11-06 and 165 on
+# 11-07, each time recovering on the next full pull. For those days the pages
+# said nothing about the DOE's current listing, seats or contacts.
+KEEP_RATIO = 0.90
+
+
+def _held_site_count(path):
+    """Unique sites in the sidecar on disk, or 0 when there is none to keep."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return len((json.load(fh) or {}).get("sites") or {})
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def shrink_reason(new_n, held_n, complete):
+    """Why the pull must NOT replace the sidecar, or None when it may.
+
+    With nothing on disk any pull is better than none. Otherwise an
+    incomplete pull never replaces a sidecar, and a complete one must hold at
+    least KEEP_RATIO of what is there: the DOE does not delist a tenth of its
+    programs overnight, but an API that stops paginating looks exactly so.
+    """
+    if not held_n:
+        return None
+    if not complete:
+        return (f"this pull is incomplete ({new_n} sites, {held_n} held); "
+                "a partial directory is not written over a full one")
+    if new_n < KEEP_RATIO * held_n:
+        return (f"this pull holds {new_n} sites against {held_n} held "
+                f"(under {int(KEEP_RATIO * 100)}%); refusing to shrink the directory")
+    return None
+
+
 def main():
     all_sites, complete = [], True
     for pid, tag in PROCESSES.items():
@@ -280,6 +317,11 @@ def main():
         m["open_procs"] = sorted(m.get("open_procs") or [])
         for scalar in ("process", "seats", "applicants", "seats_filled"):
             m.pop(scalar, None)
+
+    reason = shrink_reason(len(sites_by_key), _held_site_count(OUT), complete)
+    if reason:
+        print(f"[myschools] KEEPING THE EXISTING SIDECAR: {reason}")
+        sys.exit(0)
 
     import datetime as dt
     json.dump({"fetched": dt.datetime.now(dt.timezone.utc).isoformat(),
