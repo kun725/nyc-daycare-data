@@ -206,3 +206,81 @@ def test_fetch_one_posts_the_search_route_and_never_gets_detail(monkeypatch):
     assert seen["method"] == "POST"
     assert seen["url"].endswith("/ChildCare/search")
     assert b"searchBean.linkPK=DC2027" in seen["data"] and b"searchBean.redirect=wdetail" in seen["data"]
+
+
+# ── 2026-12-04: pages that never load must not stop the pages behind them ──
+def _december_queue(tmp_path):
+    """41 blank records whose page never loads sort first; 100 readable blanks
+    and 20 held results come after."""
+    for i in range(41):
+        json.dump({"dcid": f"BAD{i}", "source": "DOHMH", "water_lead_updated": "2026-11-04T00:00:00+00:00"},
+                  open(os.path.join(tmp_path, f"a{i:03d}.json"), "w", encoding="utf-8"))
+    for i in range(100):
+        json.dump({"dcid": f"OK{i}", "source": "DOHMH", "water_lead_updated": "2026-11-05T00:00:00+00:00"},
+                  open(os.path.join(tmp_path, f"b{i:03d}.json"), "w", encoding="utf-8"))
+    for i in range(20):
+        json.dump({"dcid": f"HELD{i}", "source": "DOHMH", "water_lead_test_done": True,
+                   "water_lead_elevated": False, "water_lead_updated": "2026-12-01T20:30:00+00:00"},
+                  open(os.path.join(tmp_path, f"c{i:03d}.json"), "w", encoding="utf-8"))
+
+
+def _portal(dcid):
+    return (None, None, wl.UNREADABLE) if dcid.startswith("BAD") else (True, False, wl.READ)
+
+
+def test_pages_that_never_load_do_not_stop_the_readable_ones_behind_them(tmp_path, monkeypatch, capsys):
+    """Six captures in a row (12-01 to 12-03) aborted on 26/26 and read nothing."""
+    _december_queue(tmp_path)
+    monkeypatch.setattr(wl, "FAC_DIR", str(tmp_path))
+    assert wl.main([], fetch=_portal, sleep=lambda s: None) == 0
+    recs = {r["dcid"]: r for r in _load_all(tmp_path)}
+    assert all(recs[f"OK{i}"]["water_lead_test_done"] is True for i in range(100))
+    assert "ABORT" not in capsys.readouterr().out
+    # The 41 keep no result and no new result stamp, and are noted as asked.
+    for i in range(41):
+        r = recs[f"BAD{i}"]
+        assert "water_lead_test_done" not in r and r["water_lead_updated"].startswith("2026-11-04")
+        assert r["water_lead_unreadable_at"]
+
+
+def test_the_next_run_does_not_ask_them_again_for_a_week(tmp_path, monkeypatch):
+    _december_queue(tmp_path)
+    monkeypatch.setattr(wl, "FAC_DIR", str(tmp_path))
+    wl.main([], fetch=_portal, sleep=lambda s: None)
+    asked = []
+    wl.main([], fetch=lambda dcid: (asked.append(dcid), _portal(dcid))[1], sleep=lambda s: None)
+    assert not any(a.startswith("BAD") for a in asked)
+    old = {"water_lead_unreadable_at": "2026-11-01T00:00:00+00:00"}
+    assert wl.is_due(old, False, CUTOFF, BLANK_CUTOFF, "2026-11-20T00:00:00+00:00")
+    assert not wl.is_due({"water_lead_unreadable_at": "2026-11-25T00:00:00+00:00"},
+                         False, CUTOFF, BLANK_CUTOFF, "2026-11-20T00:00:00+00:00")
+
+
+def test_an_outage_still_aborts_and_notes_nothing_even_with_results_held(tmp_path, monkeypatch, capsys):
+    _december_queue(tmp_path)
+    monkeypatch.setattr(wl, "FAC_DIR", str(tmp_path))
+    before = _load_all(tmp_path)
+    assert wl.main([], fetch=lambda dcid: (None, None, wl.UNREADABLE), sleep=lambda s: None) == 3
+    assert _load_all(tmp_path) == before
+    assert "ABORT" in capsys.readouterr().out
+
+
+def test_an_outage_that_starts_mid_run_is_still_caught(tmp_path, monkeypatch):
+    _december_queue(tmp_path)
+    monkeypatch.setattr(wl, "FAC_DIR", str(tmp_path))
+    n = {"asked": 0}
+
+    def portal(dcid):
+        n["asked"] += 1
+        if n["asked"] > 60:                      # the portal dies after 60 requests
+            return None, None, wl.UNREADABLE
+        return _portal(dcid)
+    assert wl.main([], fetch=portal, sleep=lambda s: None) == 3
+    recs = _load_all(tmp_path)
+    assert not any(r.get("water_lead_unreadable_at") for r in recs)      # aborted: nothing noted
+
+
+def test_a_read_clears_the_unreadable_note():
+    d = {"water_lead_unreadable_at": "2026-12-04T00:00:00+00:00"}
+    assert wl.apply_result(d, True, False, wl.READ, "2026-12-11T00:00:00+00:00")
+    assert "water_lead_unreadable_at" not in d

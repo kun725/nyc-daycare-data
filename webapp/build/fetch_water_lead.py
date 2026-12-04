@@ -30,8 +30,18 @@ fallen from 80 to 0. So:
     sampled). It stamps a record that holds no result so it is not asked
     again for 30 days, and it NEVER replaces a result we hold.
   * Anything else is UNREADABLE (the empty shell). It never touches the
-    stored record: not the result, not the timestamp. It is counted.
-  * More than half unreadable (after 25) aborts with exit 3.
+    stored result or its timestamp. It is counted.
+  * More than half unreadable (after 25) aborts with exit 3, unless the
+    portal still answers for a program whose result we already hold
+    (portal_answers). Then the pages are the problem, not the portal, and
+    the run goes on.
+  * A run that finishes notes, on each record that was unreadable, the time
+    it was asked (water_lead_unreadable_at). That record waits
+    RETRY_UNREADABLE_DAYS and goes to the back of the queue. An aborted run
+    notes nothing, so an outage cannot push anything back. Why: on 2026-12-01
+    the first run read 743 pages and found 41 that never load. Those 41 sorted
+    to the front of every later run, the abort fired on them, and 6 runs in
+    a row read nothing while 2,000 readable pages waited behind them.
   * A record holding a stamp but no result is due again after RETRY_BLANK_DAYS,
     so the blanks written in November refill themselves.
 
@@ -74,7 +84,10 @@ REQUEST_DELAY = 0.4
 REQUEST_TIMEOUT = 30
 REFRESH_AFTER_DAYS = 30
 RETRY_BLANK_DAYS = 3
+RETRY_UNREADABLE_DAYS = 7
 MAX_FAIL_RATIO = 0.5   # abort if more than half of attempts fail or are unreadable
+RECHECK_AFTER = 26     # bad pages between two checks that the portal still answers
+CONTROLS = 3           # programs with a held result asked in each such check
 
 LABEL_DONE = "Water Lead Test Done"
 LABEL_ELEVATED = "Water Lead Test Elevated"
@@ -185,10 +198,23 @@ def fetch_one(dcid, opener=None):
     return None, None, ERROR
 
 
-def is_due(d, force, cutoff_iso, blank_cutoff_iso):
+def portal_answers(control_dcids, fetch, sleep=time.sleep):
+    """True when the portal gives a readable result for a program we already
+    hold one for. Asked only when a run is about to abort."""
+    for dcid in control_dcids[:CONTROLS]:
+        _done, _elev, outcome = fetch(dcid)
+        sleep(REQUEST_DELAY)
+        if outcome == READ:
+            return True
+    return False
+
+
+def is_due(d, force, cutoff_iso, blank_cutoff_iso, unreadable_cutoff_iso=""):
     """Should this record be scraped now?"""
     if force:
         return True
+    if (d.get("water_lead_unreadable_at") or "") > unreadable_cutoff_iso:
+        return False        # its page did not load a few days ago; wait
     stamp = d.get("water_lead_updated") or ""
     if not stamp or stamp < cutoff_iso:
         return True
@@ -212,11 +238,13 @@ def apply_result(d, done, elev, outcome, now_iso):
         d["water_lead_elevated"] = elev
         d["water_lead_updated"] = now_iso
         d.pop("water_lead_no_result", None)
+        d.pop("water_lead_unreadable_at", None)
         return True
     if outcome == NO_RESULT and d.get("water_lead_test_done") is None:
         d["water_lead_elevated"] = None
         d["water_lead_updated"] = now_iso
         d["water_lead_no_result"] = True
+        d.pop("water_lead_unreadable_at", None)
         return True
     return False
 
@@ -231,7 +259,8 @@ def main(argv=None, fetch=fetch_one, sleep=time.sleep):
     now_dt = dt.datetime.now(dt.timezone.utc)
     cutoff = (now_dt - dt.timedelta(days=args.days)).isoformat()
     blank_cutoff = (now_dt - dt.timedelta(days=RETRY_BLANK_DAYS)).isoformat()
-    targets, held = [], 0
+    unreadable_cutoff = (now_dt - dt.timedelta(days=RETRY_UNREADABLE_DAYS)).isoformat()
+    targets, held, controls = [], 0, []
     for p in sorted(glob.glob(os.path.join(FAC_DIR, "*.json"))):
         if os.path.basename(p).startswith("_"):
             continue
@@ -243,10 +272,13 @@ def main(argv=None, fetch=fetch_one, sleep=time.sleep):
             continue
         if d.get("water_lead_test_done") is not None:
             held += 1
-        if is_due(d, args.force, cutoff, blank_cutoff):
+            controls.append((d.get("water_lead_updated") or "", d["dcid"]))
+        if is_due(d, args.force, cutoff, blank_cutoff, unreadable_cutoff):
             targets.append((p, d))
     # Records with no result first: they are what a parent sees as a gap.
-    targets.sort(key=lambda t: t[1].get("water_lead_test_done") is not None)
+    # A page that did not load last time goes behind every page not yet asked.
+    targets.sort(key=lambda t: (bool(t[1].get("water_lead_unreadable_at")),
+                                t[1].get("water_lead_test_done") is not None))
     due = len(targets)
     if args.limit:
         targets = targets[: args.limit]
@@ -260,12 +292,17 @@ def main(argv=None, fetch=fetch_one, sleep=time.sleep):
 
     now = now_dt.isoformat()
     updated = errors = unreadable = elevated = tested = no_result = kept = 0
+    did_not_load = []
+    # Newest results first: the pages most likely to still read today.
+    controls = [dcid for _stamp, dcid in sorted(controls, reverse=True)]
+    next_check = RECHECK_AFTER
     for i, (p, d) in enumerate(targets, 1):
         done, elev, outcome = fetch(d["dcid"])
         if outcome == ERROR:
             errors += 1
         elif outcome == UNREADABLE:
             unreadable += 1
+            did_not_load.append((p, d))
         elif apply_result(d, done, elev, outcome, now):
             json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)
             if outcome == NO_RESULT:
@@ -279,7 +316,11 @@ def main(argv=None, fetch=fetch_one, sleep=time.sleep):
         else:
             kept += 1      # the city's page shows no result now; ours is kept
         bad = errors + unreadable
-        if bad > 25 and bad / i > MAX_FAIL_RATIO:
+        if bad >= next_check and bad / i > MAX_FAIL_RATIO and portal_answers(controls, fetch, sleep):
+            print(f"[water_lead] {bad}/{i} pages gave no result, but the portal answers "
+                  "for a program we hold a result for; going on")
+            next_check = bad + RECHECK_AFTER
+        elif bad >= next_check and bad / i > MAX_FAIL_RATIO:
             print(f"[water_lead] ABORT: {bad}/{i} pages gave no result "
                   f"({unreadable} unreadable, {errors} errors) — the portal is down or "
                   "its page changed; stored results left untouched")
@@ -290,10 +331,16 @@ def main(argv=None, fetch=fetch_one, sleep=time.sleep):
                   f"unreadable={unreadable} errors={errors}")
         sleep(REQUEST_DELAY)
 
+    # Only a run that finished gets here (an abort returned above).
+    for p, d in did_not_load:
+        d["water_lead_unreadable_at"] = now
+        json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)
+
     print(f"[water_lead] done — {updated} updated, {tested} tested, "
           f"{elevated} elevated, {no_result} with no result published, "
           f"{kept} held results kept where the page now shows none, "
-          f"{unreadable} unreadable (left untouched), {errors} errors")
+          f"{unreadable} unreadable (result untouched, asked again in "
+          f"{RETRY_UNREADABLE_DAYS} days), {errors} errors")
     return 0
 
 
