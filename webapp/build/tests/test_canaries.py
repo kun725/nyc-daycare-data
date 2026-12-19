@@ -187,13 +187,36 @@ def test_published_resource_links_resolve():
     """The "check everything yourself" links on the methodology page, probed
     so a moved rulebook PDF or a renamed dataset page cannot rot silently on
     the page whose whole job is proving our sources."""
-    dead = []
+    dead, slow = [], []
     for url in RESOURCE_LINKS:
         try:
             _get(url, timeout=30, tries=2)
         except Exception as e:
-            dead.append(f"{url} -> {type(e).__name__}: {e}")
+            (slow if _is_timeout(e) else dead).append(
+                f"{url} -> {type(e).__name__}: {e}")
+    # One slow state site is not a dead link; every link slow at once is the
+    # runner's network, which is worth knowing too.
+    assert len(slow) <= len(RESOURCE_LINKS) // 2, slow
     assert not dead, dead
+
+
+def _is_timeout(e):
+    """True for a connect or read timeout: the host was slow, not moved.
+    HTTP errors and refused or unresolvable hosts still fail the probe."""
+    import socket
+    if isinstance(e, urllib.error.HTTPError):
+        return False
+    reason = getattr(e, "reason", e)
+    return isinstance(reason, (socket.timeout, TimeoutError))
+
+
+def test_timeout_is_not_a_dead_link():
+    import socket
+    assert _is_timeout(urllib.error.URLError(socket.timeout("timed out")))
+    assert _is_timeout(TimeoutError("timed out"))
+    assert not _is_timeout(urllib.error.HTTPError("u", 404, "nf", {}, None))
+    assert not _is_timeout(urllib.error.URLError(ConnectionRefusedError()))
+    assert not _is_timeout(urllib.error.URLError(socket.gaierror("no host")))
 
 
 def test_water_lead_route_still_answers_with_a_result():
