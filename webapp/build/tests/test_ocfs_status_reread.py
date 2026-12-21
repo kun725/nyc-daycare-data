@@ -113,6 +113,14 @@ def test_the_old_apps_total_yields_once_every_held_item_was_read_again(tmp_path,
     calls, entry = _setup(tmp_path, monkeypatch)
     fo.scrape_profiles(delay=0)
     legacy = _stale(entry(), legacy=True)
+    # Every other cited visit is itemized, as on a real provider. A cited visit
+    # from the old app's time that the state lists without itemizing keeps the
+    # flag (test_ocfs_detail_fill.py), and the fixture checklist itemizes one.
+    for i in legacy["inspections"]:
+        if i.get("had_violation") and not i.get("violations"):
+            i.pop("not_itemized", None)
+            i["violations"] = [{"code": "416.3(h)", "desc": "x", "status": "Corrected"}]
+            i["status_checked"] = "2026-11-01"
 
     # A read that yields nothing: the old app's published total stands.
     calls, entry = _setup(tmp_path, monkeypatch, cache={FID: copy.deepcopy(legacy)},
