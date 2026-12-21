@@ -65,6 +65,11 @@ def main():
          "--refresh-days", os.environ.get("OCFS_REFRESH_DAYS", "14"),
          "--time-budget-min", os.environ.get("OCFS_TIME_BUDGET_MIN", "300"),
          "--workers", os.environ.get("OCFS_CRAWL_WORKERS", "1")])
+    # A small panel of recent visits with an uncorrected item, read every run,
+    # to learn when the state edits a status on a visit it already posted
+    # (track_status.py). It writes its own file and can never fail a capture.
+    run("Status-change tracker (when does the state mark an item corrected)",
+        [os.path.join(HERE, "track_status.py")], required=False)
     # Moved here from the private repo on 2026-10-04. All six read a public
     # government source and write into data/processed/, which is this repo's
     # job -- they were simply never migrated when the split was made, so they
