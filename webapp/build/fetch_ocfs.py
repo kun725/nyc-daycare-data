@@ -284,7 +284,8 @@ def _years_due(entry, today):
     read = entry.get("hist_years") or {}
     due = []
     for y in range(today.year - 1, today.year - HISTORY_YEARS - 1, -1):
-        if (read.get(str(y)) or "") < f"{y + 1}{YEAR_SETTLE}" or _year_unconfirmed(entry, y):
+        if ((read.get(str(y)) or "") < f"{y + 1}{YEAR_SETTLE}" or _year_unconfirmed(entry, y)
+                or _year_holds_open(entry, y)):
             due.append(y)
     return due
 
@@ -324,6 +325,49 @@ def _suspect_empty(entry, rec, today):
         return False
     return any(int(opened) < y and _year_unconfirmed(entry, y)
                for y in (today.year - 1, today.year - 2))
+
+
+# 2026-12-21: a visit already held was never opened again, so the status word
+# the state printed on the day we first read it stayed on our page for good.
+# Provider 661425, visit 2026-08-06: we showed 416.14(c) as "Not Corrected";
+# the state's checklist for that same visit says "Corrected". 6,455 items on
+# 2,186 visits at 1,703 providers were held as "Not Corrected" that day, and a
+# sample of 31 of them read 19 Corrected, 5 Program Closed, 7 Not Corrected at
+# the state. So a held visit with an uncorrected item is read again whenever
+# its provider is crawled, and a provider holding one that was never read
+# again is crawled now instead of waiting out the refresh window.
+OPEN_WORDS = ("Not Corrected", "Prior Violation - observed again")
+
+
+def _open_items(insp):
+    return [v for v in (insp.get("violations") or []) if v.get("status") in OPEN_WORDS]
+
+
+def _unchecked_open(entry):
+    """Held visits with an uncorrected item whose status was never read again."""
+    return [i for i in ((entry or {}).get("inspections") or [])
+            if _open_items(i) and not i.get("status_checked")]
+
+
+def _year_holds_open(entry, y):
+    return any((i.get("date") or "").startswith(str(y)) and _open_items(i)
+               for i in (entry.get("inspections") or []))
+
+
+def _apply_status_reread(insp, blocks, today):
+    """Replace a held visit's items with the state's current labeled blocks.
+    A read that yields no block changes nothing: what we hold is kept, never
+    blanked. Returns how many items stopped being uncorrected (None = no read)."""
+    if not blocks:
+        return None
+    before = len(_open_items(insp))
+    insp["violations"] = [
+        {"code": code, "desc": desc,
+         "status": ("Corrected on-Site" if onsite else (word or "Not Corrected"))}
+        for code, desc, word, onsite in blocks]
+    insp["status_checked"] = today.isoformat()
+    insp.pop("not_itemized", None)
+    return max(0, before - len(_open_items(insp)))
 
 
 def _parse_history_v2(page):
@@ -568,11 +612,19 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         total_known = len(fids)
         _tq = _today()
         suspects = {f for f in fids if _suspect_empty(cache.get(f), rec_of.get(f), _tq)}
+        # Once per provider: an uncorrected item never read again jumps the
+        # window. After that crawl it is re-read on the normal cadence.
+        stale_open = {f for f in fids
+                      if _unchecked_open(cache.get(f))
+                      and not (cache.get(f) or {}).get("status_recheck")}
         fids = [f for f in fids
-                if ((cache.get(f) or {}).get("fetched_at") or "") < cutoff or f in suspects]
+                if ((cache.get(f) or {}).get("fetched_at") or "") < cutoff
+                or f in suspects or f in stale_open]
         print(f"due for crawl: {len(fids)} of {total_known} "
               f"(refresh window {refresh_days}d; {len(suspects)} hold a blank recent "
               f"year on one read and are re-read now)")
+        print(f"uncorrected items never read again: {len(stale_open)} providers "
+              f"are crawled now for the state's current status")
     # new/never-crawled first, then stalest
     def prio(f):
         e = cache.get(f) or {}
@@ -587,6 +639,7 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
     _bud_lock = threading.Lock()
     _bud = {"used": 0}
     _yr = {"read": 0, "failed": 0}
+    _st = {"reread": 0, "cleared": 0}
 
     def _chk_allow():
         # Checklist budget shared across workers; check-and-take under a lock.
@@ -653,8 +706,30 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         seen_noid = {(i.get("date"), i.get("type")) for i in entry.get("inspections", [])
                      if not i.get("id")}
         years_pending = set()
+        recheck = {i["id"]: i for i in entry.get("inspections", [])
+                   if i.get("id") and i["id"] in _seen_now and _open_items(i)}
+        st = {"reread": 0, "cleared": 0}
         for v in visits:
             if v["id"] and v["id"] in known:
+                # Held already. If it carries an uncorrected item, ask the state
+                # what that item's status is today. A failed or empty read, or
+                # no budget, leaves the held detail exactly as it was.
+                old = recheck.pop(v["id"], None)
+                if old is not None and v["chk_id"] and _chk_allow():
+                    try:
+                        _chk_page = _chk_local.get(v["chk_id"])
+                        if _chk_page is None:
+                            _chk_page = _get_page(CHK_TMPL.format(v["chk_id"], fid))
+                            _chk_local[v["chk_id"]] = _chk_page
+                        time.sleep(delay)
+                        cleared = _apply_status_reread(
+                            old, _parse_violation_blocks(_checklist_segment(_chk_page, v["id"])),
+                            today)
+                        if cleared is not None:
+                            st["reread"] += 1
+                            st["cleared"] += cleared
+                    except Exception:
+                        pass
                 continue
             if not v["id"]:
                 if (v["date"], v["type"]) in seen_noid:
@@ -743,6 +818,14 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         # basis exists (post-Aug-2026 providers).
         has_legacy = bool(entry.get("uncorrected") is not None
                           and entry.get("open_basis") != "derived_v2")
+        entry["status_recheck"] = today.isoformat()
+        # The old app's total is its word on the day that app was last read
+        # (September 2026 at the latest). Once every uncorrected item we hold
+        # has been read again from the state's current page, the items carry
+        # the state's own current words and the count comes from them.
+        if (has_legacy and not _unchecked_open(entry)
+                and any(i.get("status_checked") for i in entry["inspections"])):
+            has_legacy = False
         latest_open = set()
         latest_by_code = {}
         for insp in sorted(entry["inspections"], key=lambda i: i.get("date") or ""):
@@ -777,6 +860,8 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         with _bud_lock:
             _yr["read"] += yr["read"]
             _yr["failed"] += yr["failed"]
+            _st["reread"] += st["reread"]
+            _st["cleared"] += st["cleared"]
         return entry, nv
 
     # Wave-based submission: the main thread owns every cache write and
@@ -854,6 +939,12 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
     total = done + errors
     print(f"v2 crawl: {done} ok / {errors} errors of {total} attempted; "
           f"{new_visits} new visits; {chk_used} checklists fetched.")
+    _held_open = sum(len(_open_items(i)) for e in cache.values()
+                     for i in (e.get("inspections") or []))
+    _never = sum(len(_unchecked_open(e)) for e in cache.values())
+    print(f"status re-read: {_st['reread']} held visits read again this run, "
+          f"{_st['cleared']} items no longer uncorrected at the state; "
+          f"{_held_open} items held as uncorrected, on {_never} visits never read again.")
     # Coverage of the prior-year window, counted over the whole cache so the
     # number is the state of the data, not of this run.
     _tdy = _today()
