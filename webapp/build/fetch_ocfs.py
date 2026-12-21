@@ -285,7 +285,8 @@ def _years_due(entry, today):
     due = []
     for y in range(today.year - 1, today.year - HISTORY_YEARS - 1, -1):
         if ((read.get(str(y)) or "") < f"{y + 1}{YEAR_SETTLE}" or _year_unconfirmed(entry, y)
-                or _year_holds_open(entry, y)):
+                or _year_holds_open(entry, y) or _year_holds_bare(entry, y)
+                or _flag_open(entry)):
             due.append(y)
     return due
 
@@ -368,6 +369,66 @@ def _apply_status_reread(insp, blocks, today):
     insp["status_checked"] = today.isoformat()
     insp.pop("not_itemized", None)
     return max(0, before - len(_open_items(insp)))
+
+
+# 2026-12-21, second half of the same fault. The crawler before this one stored
+# a cited visit as a bare row: "Violations Found" and nothing else. This one
+# skips every visit it already holds, so those rows never got the item list the
+# state publishes for them: 6,759 cited visits on 2,845 listed providers. And
+# the old app's one-word provider flag ("uncorrected: Yes") was kept as the
+# count wherever no held item was open, so a page said "open violations: 1"
+# with nothing to show for it. Read at the state that day: provider 71348,
+# every item Corrected (flag stale); 733353, twelve items Not Corrected on two
+# June visits we held bare (flag understated); 316682, two Not Corrected on a
+# 2024 visit held bare.
+#
+# So: a held cited visit with no item list is fetched like a new one whenever a
+# page that lists it is read; a year holding one stays due; a provider still on
+# the old flag has every year in the window read once, now; and when all of
+# those pages were read with nothing left pending, the count comes from the
+# items and the flag is gone.
+
+
+def _lacks_detail(insp):
+    """Cited, and we hold neither the items nor the state's 'not itemized'."""
+    return bool(insp.get("had_violation") and not insp.get("violations")
+                and not insp.get("not_itemized"))
+
+
+def _needs_detail(insp):
+    """_lacks_detail on a row the earlier crawler left (not one this crawler
+    is already retrying after a failed fetch)."""
+    return _lacks_detail(insp) and not insp.get("details_pending")
+
+
+def _bare_cited(insp):
+    """_needs_detail, and not yet known to be missing from the state's page."""
+    return _needs_detail(insp) and not insp.get("not_listed")
+
+
+def _year_holds_bare(entry, y):
+    """A visit in year y still waits for its item list. Includes one whose
+    fetch failed: its year was stamped read long ago, so without this the row
+    was never seen again and stayed blank."""
+    return any((i.get("date") or "").startswith(str(y)) and i.get("id")
+               and _lacks_detail(i) and not i.get("not_listed")
+               for i in (entry.get("inspections") or []))
+
+
+# The old app was last readable on this day (the crawler moved to the new app
+# on 2026-09-10). Its flag cannot be about a visit posted after it.
+OLD_FLAG_LAST_READ = "2026-09-10"
+
+
+def _flag_open(entry):
+    """Still counted from the old app's flag, and that flag says uncorrected."""
+    return bool(entry and entry.get("uncorrected") is not None
+                and entry.get("open_basis") != "derived_v2"
+                and (entry.get("open_count") or 0) > 0)
+
+
+def _window_years(today):
+    return [str(y) for y in range(today.year - HISTORY_YEARS, today.year)]
 
 
 def _parse_history_v2(page):
@@ -617,14 +678,19 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         stale_open = {f for f in fids
                       if _unchecked_open(cache.get(f))
                       and not (cache.get(f) or {}).get("status_recheck")}
+        on_flag = {f for f in fids
+                   if _flag_open(cache.get(f))
+                   and not (cache.get(f) or {}).get("detail_recheck")}
         fids = [f for f in fids
                 if ((cache.get(f) or {}).get("fetched_at") or "") < cutoff
-                or f in suspects or f in stale_open]
+                or f in suspects or f in stale_open or f in on_flag]
         print(f"due for crawl: {len(fids)} of {total_known} "
               f"(refresh window {refresh_days}d; {len(suspects)} hold a blank recent "
               f"year on one read and are re-read now)")
         print(f"uncorrected items never read again: {len(stale_open)} providers "
               f"are crawled now for the state's current status")
+        print(f"old uncorrected flag: {len(on_flag)} providers still counted from it "
+              f"are crawled now, every year in the window")
     # new/never-crawled first, then stalest
     def prio(f):
         e = cache.get(f) or {}
@@ -639,7 +705,7 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
     _bud_lock = threading.Lock()
     _bud = {"used": 0}
     _yr = {"read": 0, "failed": 0}
-    _st = {"reread": 0, "cleared": 0}
+    _st = {"reread": 0, "cleared": 0, "filled": 0}
 
     def _chk_allow():
         # Checklist budget shared across workers; check-and-take under a lock.
@@ -698,8 +764,13 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         # Only visits this crawl can see again are reopened; one on a page not
         # read this time is kept as it is.
         _seen_now = {v["id"] for v in visits if v["id"]}
+        # A cited visit held with no item list (see _needs_detail) is fetched
+        # the same way. It was stored by the crawler before this one.
+        refill = {i.get("id") for i in entry.get("inspections", [])
+                  if i.get("id") and _needs_detail(i) and i.get("id") in _seen_now}
         pending = {i.get("id") for i in entry.get("inspections", [])
                    if i.get("id") and i.get("details_pending") and i.get("id") in _seen_now}
+        pending |= refill
         entry["inspections"] = [i for i in entry.get("inspections", [])
                                 if not (i.get("id") and i.get("id") in pending)]
         known = {i.get("id") for i in entry.get("inspections", []) if i.get("id")}
@@ -708,7 +779,7 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         years_pending = set()
         recheck = {i["id"]: i for i in entry.get("inspections", [])
                    if i.get("id") and i["id"] in _seen_now and _open_items(i)}
-        st = {"reread": 0, "cleared": 0}
+        st = {"reread": 0, "cleared": 0, "filled": 0}
         for v in visits:
             if v["id"] and v["id"] in known:
                 # Held already. If it carries an uncorrected item, ask the state
@@ -738,6 +809,7 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
             else:
                 known.add(v["id"])      # each year's page repeats the newest visit
             prior_year = not v["date"].startswith(this_year)
+            old_visit = v["id"] in refill
             insp = {"date": v["date"], "type": v["type"], "id": v["id"],
                     "result": "Violations Found" if v["found"] else "No Violations Found",
                     "had_violation": v["found"], "violations": []}
@@ -761,11 +833,16 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                             "code": code, "desc": desc,
                             "status": ("Corrected on-Site" if onsite
                                        else (word or "Not Corrected"))})
+                    if insp["violations"]:
+                        # The state's own words, as of today.
+                        insp["status_checked"] = today.isoformat()
                     # The fallback below DERIVES "Not Corrected" from a grid
                     # mark. For a visit from an earlier year that would call a
                     # long-settled citation open today, so earlier years take
                     # the state's own status word or nothing.
-                    if not insp["violations"] and not prior_year:
+                    # The same holds for a visit we have held for months and
+                    # are only now itemizing.
+                    if not insp["violations"] and not prior_year and not old_visit:
                         for code, desc, stat, corrected in _parse_checklist_v2(seg):
                             if stat == "N":
                                 insp["violations"].append({
@@ -786,7 +863,21 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
             if insp.get("details_pending"):
                 years_pending.add(v["date"][:4])
             entry["inspections"].append(insp)
-            nv += 1
+            if old_visit:
+                st["filled"] += 1 if insp["violations"] else 0
+            else:
+                nv += 1
+        # A held cited visit with no item list that a page read just now does
+        # not list: the state no longer publishes it. Say so on the row, so the
+        # year stops being asked for on its account. Nothing is removed.
+        _read_ok = {str(y) for y in years_ok}
+        if not entry.get("history_unreadable"):
+            _read_ok.add(this_year)
+        for i in entry["inspections"]:
+            if (i.get("id") and _lacks_detail(i) and not i.get("not_listed")
+                    and i["id"] not in _seen_now
+                    and (i.get("date") or "")[:4] in _read_ok):
+                i["not_listed"] = today.isoformat()
         # A year counts as read only when every cited visit in it has its
         # detail; otherwise it stays due and the pending visits are retried.
         if years_ok:
@@ -823,9 +914,29 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         # (September 2026 at the latest). Once every uncorrected item we hold
         # has been read again from the state's current page, the items carry
         # the state's own current words and the count comes from them.
-        if (has_legacy and not _unchecked_open(entry)
-                and any(i.get("status_checked") for i in entry["inspections"])):
-            has_legacy = False
+        entry["detail_recheck"] = today.isoformat()
+        if has_legacy and not _unchecked_open(entry):
+            if not _flag_open(entry):
+                # The flag says none uncorrected. Items carrying the state's
+                # own current words are the better count as soon as one exists.
+                if any(i.get("status_checked") for i in entry["inspections"]):
+                    has_legacy = False
+            else:
+                # The flag says uncorrected. It is retired only when this crawl
+                # read the current page and every year in the window, and no
+                # cited visit is left that could be hiding the item: none still
+                # waiting for its list, and none from the old app's time that
+                # the state lists without itemizing.
+                _full = (not entry.get("history_unreadable") and yr["failed"] == 0
+                         and set(_window_years(today)) <= {str(y) for y in years_ok}
+                         and not years_pending)
+                _blind = any(
+                    (_lacks_detail(i) and not i.get("not_listed"))
+                    or (i.get("had_violation") and i.get("not_itemized")
+                        and (i.get("date") or "") <= OLD_FLAG_LAST_READ)
+                    for i in entry["inspections"])
+                if _full and not _blind:
+                    has_legacy = False
         latest_open = set()
         latest_by_code = {}
         for insp in sorted(entry["inspections"], key=lambda i: i.get("date") or ""):
@@ -862,6 +973,7 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
             _yr["failed"] += yr["failed"]
             _st["reread"] += st["reread"]
             _st["cleared"] += st["cleared"]
+            _st["filled"] += st["filled"]
         return entry, nv
 
     # Wave-based submission: the main thread owns every cache write and
@@ -945,6 +1057,11 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
     print(f"status re-read: {_st['reread']} held visits read again this run, "
           f"{_st['cleared']} items no longer uncorrected at the state; "
           f"{_held_open} items held as uncorrected, on {_never} visits never read again.")
+    _crawled = [cache[f] for f in rec_of if f in cache]
+    print(f"item lists: {_st['filled']} held cited visits got theirs this run; "
+          f"{sum(1 for e in _crawled for i in (e.get('inspections') or []) if _bare_cited(i))} "
+          f"still without one; {sum(1 for e in _crawled if _flag_open(e))} providers still "
+          f"counted from the old app's uncorrected flag.")
     # Coverage of the prior-year window, counted over the whole cache so the
     # number is the state of the data, not of this run.
     _tdy = _today()
