@@ -70,6 +70,11 @@ def main():
     # (track_status.py). It writes its own file and can never fail a capture.
     run("Status-change tracker (when does the state mark an item corrected)",
         [os.path.join(HERE, "track_status.py")], required=False)
+    # Once a day: a random sample of providers read from the state and compared
+    # with our copy, field by field (match_check.py). The number the owner run
+    # reads first. Its own file; can never fail a capture.
+    run("Match check (does our home-based copy match the state today)",
+        [os.path.join(HERE, "match_check.py")], required=False)
     # Moved here from the private repo on 2026-10-04. All six read a public
     # government source and write into data/processed/, which is this repo's
     # job -- they were simply never migrated when the split was made, so they
