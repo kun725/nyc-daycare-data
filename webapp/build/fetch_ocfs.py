@@ -271,6 +271,7 @@ NO_HISTORY_MARK = "no inspection history"
 # it read as an empty year. For 72070 every page errors, every time; such a
 # provider is retried on this spacing, not on every run.
 SUSPECT_RETRY_DAYS = 3
+FAIL_FAST = 8       # providers failed in a row from the start before the crawl gives up
 
 
 def _today():
@@ -986,10 +987,14 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
     degraded_from = None
     errors_pre_degrade = 0
 
+    first_error = [None]
+
     def _absorb(f2, ok_entry, nv2, exc):
         nonlocal done, errors, new_visits
         if exc is not None:
             errors += 1
+            if first_error[0] is None:
+                first_error[0] = str(exc)
             if errors <= 5:
                 print(f"  ! {f2}: {exc}")
             return
@@ -1003,6 +1008,21 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
 
     with ThreadPoolExecutor(max_workers=W) as ex:
         while idx < len(fids):
+            # 2026-12-21: one run's machine could not reach the state at all
+            # (every request timed out while the site answered others in 0.2s).
+            # It spent its whole 100 minutes on 70 providers, about 85 seconds
+            # of retries each, saved nothing, and held the capture queue for
+            # two hours. When nothing has worked and FAIL_FAST providers in a
+            # row have failed, stop now and say so; the next run starts clean.
+            # Single worker only: with several, the degrade rule below gets
+            # its chance first and resets the count for the serial phase.
+            if W == 1 and done == 0 and errors >= FAIL_FAST:
+                print(f"::error title=OCFS crawl cannot reach the state::the first {errors} "
+                      f"providers all failed ({first_error[0]}). Stopped after "
+                      f"{(time.monotonic() - _t0) / 60:.0f} minutes instead of spending the "
+                      "time budget. Histories are NOT updating on this run.")
+                json.dump(cache, open(PROFILE_CACHE, "w", encoding="utf-8"), ensure_ascii=False)
+                sys.exit(3)
             if time_budget_min is not None and time.monotonic() - _t0 >= time_budget_min * 60:
                 print(f"time budget ({time_budget_min:g}m) reached: {done} crawled, "
                       f"{len(fids) - done - errors} left in the queue for the next run")
