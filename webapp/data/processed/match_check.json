@@ -1,0 +1,358 @@
+{
+ "days": {
+  "2026-12-22": {
+   "differ": 9,
+   "differing": [
+    {
+     "age_days": 13,
+     "diffs": [
+      {
+       "code": "416.11(a)(7)",
+       "date": "2026-10-27",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-067607"
+      }
+     ],
+     "fid": "264299",
+     "visits": 2
+    },
+    {
+     "age_days": 13,
+     "diffs": [
+      {
+       "code": "416.5(l)(2)",
+       "date": "2026-10-08",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-108141"
+      },
+      {
+       "date": "2026-05-21",
+       "kind": "items_differ",
+       "ours": 0,
+       "state": 1,
+       "visit": "2026-I-NYCDOH-051088"
+      }
+     ],
+     "fid": "364348",
+     "visits": 3
+    },
+    {
+     "age_days": 13,
+     "diffs": [
+      {
+       "code": "416.11(f)(17)",
+       "date": "2026-02-12",
+       "kind": "status_differs",
+       "ours": "Corrected",
+       "state": "Corrected on-Site",
+       "visit": "2026-I-NYCDOH-004196"
+      },
+      {
+       "code": "416.5(j)",
+       "date": "2026-02-12",
+       "kind": "status_differs",
+       "ours": "Corrected",
+       "state": "Corrected on-Site",
+       "visit": "2026-I-NYCDOH-004196"
+      }
+     ],
+     "fid": "400777",
+     "visits": 3
+    },
+    {
+     "age_days": 9,
+     "diffs": [
+      {
+       "date": "2026-03-13",
+       "kind": "items_differ",
+       "ours": 0,
+       "state": 1,
+       "visit": "2026-I-NYCDOH-001747"
+      }
+     ],
+     "fid": "72333",
+     "visits": 3
+    },
+    {
+     "age_days": 12,
+     "diffs": [
+      {
+       "code": "416.11(a)(3)",
+       "date": "2026-07-30",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-007515"
+      }
+     ],
+     "fid": "751836",
+     "visits": 2
+    },
+    {
+     "age_days": 11,
+     "diffs": [
+      {
+       "date": "2026-01-05",
+       "kind": "items_differ",
+       "ours": 0,
+       "state": 2,
+       "visit": "2026-I-NYCDOH-017274"
+      }
+     ],
+     "fid": "868100",
+     "visits": 5
+    },
+    {
+     "age_days": 10,
+     "diffs": [
+      {
+       "code": "416.11(a)(3)",
+       "date": "2026-11-19",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-071474"
+      },
+      {
+       "code": "416.11(h)(1)(i)",
+       "date": "2026-11-19",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-071474"
+      },
+      {
+       "code": "416.15(c)(3)",
+       "date": "2026-11-19",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-071474"
+      },
+      {
+       "code": "416.15(c)(4)",
+       "date": "2026-11-19",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-071474"
+      },
+      {
+       "code": "416.6(a)",
+       "date": "2026-11-19",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-071474"
+      },
+      {
+       "code": "416.7(l)",
+       "date": "2026-11-19",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-071474"
+      },
+      {
+       "code": "416.11(c)(2)(i)",
+       "date": "2026-07-01",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-060683"
+      },
+      {
+       "code": "416.13(b)",
+       "date": "2026-07-01",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-060683"
+      },
+      {
+       "code": "416.15(b)(11)(ii)(a)",
+       "date": "2026-07-01",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-060683"
+      },
+      {
+       "code": "416.15(b)(11)(ii)(b)",
+       "date": "2026-07-01",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-060683"
+      },
+      {
+       "code": "416.15(b)(11)(ii)(d)",
+       "date": "2026-07-01",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-060683"
+      },
+      {
+       "code": "416.15(c)(5)",
+       "date": "2026-07-01",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-060683"
+      },
+      {
+       "code": "416.4(b)(1)",
+       "date": "2026-07-01",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-060683"
+      },
+      {
+       "date": "2026-04-21",
+       "kind": "items_differ",
+       "ours": 0,
+       "state": 1,
+       "visit": "2026-I-NYCDOH-034495"
+      }
+     ],
+     "fid": "926611",
+     "visits": 4
+    },
+    {
+     "age_days": 11,
+     "diffs": [
+      {
+       "code": "416.11(a)(3)",
+       "date": "2026-11-18",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-118744"
+      },
+      {
+       "code": "416.15(c)(5)",
+       "date": "2026-11-18",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-118744"
+      }
+     ],
+     "fid": "932077",
+     "visits": 4
+    },
+    {
+     "age_days": 11,
+     "diffs": [
+      {
+       "code": "416.11(a)(1)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      },
+      {
+       "code": "416.15(c)(13)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      },
+      {
+       "code": "416.15(c)(3)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      },
+      {
+       "code": "416.15(c)(4)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      },
+      {
+       "code": "416.15(c)(5)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      },
+      {
+       "code": "416.15(c)(6)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      },
+      {
+       "code": "416.3(k)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      },
+      {
+       "code": "416.5(a)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      },
+      {
+       "code": "416.7(l)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      },
+      {
+       "code": "416.8(a)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      },
+      {
+       "code": "416.8(j)",
+       "date": "2026-10-29",
+       "kind": "status_differs",
+       "ours": "Not Corrected",
+       "state": "Corrected",
+       "visit": "2026-I-NYCDOH-112788"
+      }
+     ],
+     "fid": "932216",
+     "visits": 5
+    }
+   ],
+   "kinds": {
+    "items_differ": 4,
+    "status_differs": 31
+   },
+   "listed": 7124,
+   "match": 21,
+   "open_under_later_clean": 544,
+   "readable": 30,
+   "sampled": 30,
+   "unreadable": 0
+  }
+ }
+}
