@@ -13,7 +13,13 @@ compared with our copy, field by field, for the current year's visits:
   - "violations found" yes/no differs                  (result_differs)
   - the cited items differ                             (items_differ)
   - an item's status word differs                      (status_differs)
-The number that matters is how many sampled providers match in full.
+  - both sides say fixed, in different words           (wording_differs)
+The number that matters is how many sampled providers differ on the record.
+"Corrected" here against "Corrected on-Site" at the state changes nothing a
+parent reads as open or fixed, so a provider whose only differences are of
+that kind is counted apart ("wording_only") and a non-zero "differ" always
+means a real fault. The separate count stays: it is the tally of changes the
+state made to items we treated as settled.
 
 Our copy of a provider is up to 14 days old by design, so some difference is
 expected lag; each result carries the age of our copy so lag can be told from
@@ -44,6 +50,8 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "data", "processed", "match_chec
 SAMPLE = 30         # providers a day: about 90 requests, 2% of a normal day's crawl
 MAX_CITED = 3       # newest cited visits whose items are compared, per provider
 KEEP_DAYS = 60
+FIXED_WORDS = ("Corrected", "Corrected on-Site")   # both mean the item is fixed
+WORDING = "wording_differs"
 
 
 def load(path=None):
@@ -118,7 +126,9 @@ def compare(fid, entry, today, get, delay):
             ours, theirs = dict(_pairs(our_items)), dict(_pairs(state_items))
             for code in sorted(theirs):
                 if ours.get(code) != theirs[code]:
-                    diffs.append({"kind": "status_differs", "visit": vid,
+                    both_fixed = ours.get(code) in FIXED_WORDS and theirs[code] in FIXED_WORDS
+                    diffs.append({"kind": WORDING if both_fixed else "status_differs",
+                                  "visit": vid,
                                   "date": listed[vid]["date"], "code": code,
                                   "ours": ours.get(code), "state": theirs[code]})
     age = None
@@ -159,13 +169,15 @@ def run_day(state, cache, fids, today, get=None, delay=2.0):
             unreadable += 1
         else:
             results.append(r)
-    differ = [r for r in results if r["diffs"]]
+    differ = [r for r in results if any(d["kind"] != WORDING for d in r["diffs"])]
+    wording = [r for r in results if r["diffs"] and all(d["kind"] == WORDING for d in r["diffs"])]
     kinds = {}
-    for r in differ:
+    for r in differ + wording:
         for d in r["diffs"]:
             kinds[d["kind"]] = kinds.get(d["kind"], 0) + 1
     day = {"sampled": len(sample), "readable": len(results), "unreadable": unreadable,
-           "match": len(results) - len(differ), "differ": len(differ), "kinds": kinds,
+           "match": len(results) - len(differ) - len(wording), "differ": len(differ),
+           "wording_only": len(wording), "wording_only_list": wording, "kinds": kinds,
            "open_under_later_clean": open_under_later_clean(cache, fids),
            "listed": len(fids), "differing": differ}
     state["days"][key] = day
@@ -178,7 +190,8 @@ def run_day(state, cache, fids, today, get=None, delay=2.0):
 def line(key, day):
     kinds = ", ".join(f"{n} {k}" for k, n in sorted(day["kinds"].items())) or "none"
     return (f"match check {key}: {day['sampled']} providers sampled, {day['readable']} readable, "
-            f"{day['match']} match the state, {day['differ']} differ ({kinds}); "
+            f"{day['match']} match the state, {day['differ']} differ ({kinds}), "
+            f"{day.get('wording_only', 0)} differ only in the wording of a fixed item; "
             f"{day['open_under_later_clean']} of {day['listed']} listed providers show an "
             f"uncorrected item under a later clean inspection.")
 
@@ -202,6 +215,9 @@ def main():
     for r in day["differing"][:10]:
         print(f"  {r['fid']} (our copy {r['age_days']}d old): "
               + "; ".join(f"{d['kind']} {d.get('date')}" for d in r["diffs"][:4]))
+    for r in day["wording_only_list"][:10]:
+        print(f"  {r['fid']} (our copy {r['age_days']}d old): wording only, "
+              + "; ".join(f"{d.get('code')} {d.get('date')}" for d in r["diffs"][:4]))
     if day["readable"] >= 10 and day["differ"] > 0.5 * day["readable"]:
         print(f"::warning title=Home-based copy differs from the state::{day['differ']} of "
               f"{day['readable']} sampled providers differ from the state's page.")
