@@ -19,14 +19,14 @@
  "visits": {
   "128896|2026-I-NYCDOH-125369": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-17",
    "fid": "128896",
    "items": {
     "416.2(d)": "Not Corrected",
     "416.2(e)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-002141",
     "2026-I-NYCDOH-046725",
@@ -39,7 +39,7 @@
   },
   "133442|2026-I-NYCDOH-124115": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-11",
    "fid": "133442",
    "items": {
@@ -48,7 +48,7 @@
     "416.13(a)(2)": "Not Corrected",
     "416.13(a)(4)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-002171",
     "2026-I-NYCDOH-058083",
@@ -61,7 +61,7 @@
   },
   "241073|2026-I-NYCDOH-124452": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-14",
    "fid": "241073",
    "items": {
@@ -70,7 +70,7 @@
     "416.14(b)(1)": "Not Corrected",
     "416.15(b)(11)(ii)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-002856",
     "2026-I-NYCDOH-023563",
@@ -81,14 +81,14 @@
   },
   "242574|2026-I-NYCDOH-124883": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-15",
    "fid": "242574",
    "items": {
     "413.4(d)(4)": "Not Corrected",
     "416.13(b)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-022992",
     "2026-I-NYCDOH-026508",
@@ -98,7 +98,7 @@
   },
   "267297|2026-I-NYCDOH-124453": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-14",
    "fid": "267297",
    "items": {
@@ -106,7 +106,7 @@
     "416.4(d)": "Not Corrected",
     "416.8(g)(2)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-003163",
     "2026-I-NYCDOH-055483",
@@ -118,14 +118,14 @@
   },
   "369613|2026-I-NYCDOH-125170": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-16",
    "fid": "369613",
    "items": {
     "416.2(d)(1)": "Not Corrected",
     "416.2(d)(7)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-003957",
     "2026-I-NYCDOH-055106",
@@ -140,13 +140,13 @@
   },
   "443178|2026-I-NYCDOH-104709": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-14",
    "fid": "443178",
    "items": {
     "417.5(l)(3)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-004533",
     "2026-I-NYCDOH-021364",
@@ -154,9 +154,27 @@
    ],
    "visit_id": "2026-I-NYCDOH-104709"
   },
-  "475386|2026-I-NYCDOH-124749": {
+  "455524|2026-I-NYCDOH-125670": {
    "added": "2026-12-22",
    "checks": 1,
+   "date": "2026-12-18",
+   "fid": "455524",
+   "items": {
+    "416.5(q)": "Not Corrected",
+    "416.5(y)": "Not Corrected"
+   },
+   "last_checked": "2026-12-22T02:25:18+00:00",
+   "page_ids": [
+    "2026-I-NYCDOH-004630",
+    "2026-I-NYCDOH-030010",
+    "2026-I-NYCDOH-114532",
+    "2026-I-NYCDOH-125670"
+   ],
+   "visit_id": "2026-I-NYCDOH-125670"
+  },
+  "475386|2026-I-NYCDOH-124749": {
+   "added": "2026-12-22",
+   "checks": 2,
    "date": "2026-12-15",
    "fid": "475386",
    "items": {
@@ -164,7 +182,7 @@
     "417.3(h)": "Not Corrected",
     "417.5(i)": "Corrected on-Site"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-004759",
     "2026-I-NYCDOH-069484",
@@ -175,14 +193,14 @@
   },
   "489165|2026-I-NYCDOH-111473": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-15",
    "fid": "489165",
    "items": {
     "416.11(i)(23)": "Not Corrected",
     "416.15(b)(25)(iii)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-004842",
     "2026-I-NYCDOH-063961",
@@ -193,14 +211,14 @@
   },
   "591811|2026-I-NYCDOH-124624": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-14",
    "fid": "591811",
    "items": {
     "413.4(b)(1)": "Not Corrected",
     "416.13(b)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2025-I-NYCDOH-116481",
     "2026-I-NYCDOH-005478",
@@ -211,13 +229,13 @@
   },
   "604989|2026-I-NYCDOH-124796": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-15",
    "fid": "604989",
    "items": {
     "416.4(h)(4)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-005590",
     "2026-I-NYCDOH-071210",
@@ -229,14 +247,14 @@
   },
   "610011|2026-I-NYCDOH-125424": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "cleared_at": "2026-12-22",
    "date": "2026-12-17",
    "fid": "610011",
    "items": {
     "416.11(a)(1)": "Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-005631",
     "2026-I-NYCDOH-030202",
@@ -248,7 +266,7 @@
   },
   "672812|2026-I-NYCDOH-100213": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-15",
    "fid": "672812",
    "items": {
@@ -259,7 +277,7 @@
     "416.4(h)(4)": "Corrected on-Site",
     "416.5(f)(2)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-006285",
     "2026-I-NYCDOH-036501",
@@ -270,13 +288,13 @@
   },
   "690122|2026-I-NYCDOH-124416": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-11",
    "fid": "690122",
    "items": {
     "416.15(b)(25)(iii)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-006499",
     "2026-I-NYCDOH-058000",
@@ -287,14 +305,14 @@
   },
   "72099|2026-I-NYCDOH-124524": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-11",
    "fid": "72099",
    "items": {
     "416.15(c)(5)": "Not Corrected",
     "416.3(h)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-001734",
     "2026-I-NYCDOH-062821",
@@ -304,7 +322,7 @@
   },
   "822401|2026-I-NYCDOH-125735": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-18",
    "fid": "822401",
    "items": {
@@ -313,7 +331,7 @@
     "416.15(b)(11)(iii)": "Not Corrected",
     "416.7(l)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-009030",
     "2026-I-NYCDOH-047178",
@@ -325,7 +343,7 @@
   },
   "828953|2026-I-NYCDOH-124621": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-14",
    "fid": "828953",
    "items": {
@@ -333,7 +351,7 @@
     "416.15(b)(19)(ii)": "Not Corrected",
     "416.15(b)(19)(iii)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-009213",
     "2026-I-NYCDOH-048569",
@@ -344,13 +362,13 @@
   },
   "832046|2026-I-NYCDOH-124950": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-15",
    "fid": "832046",
    "items": {
     "417.11(a)(1)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-009295",
     "2026-I-NYCDOH-071222",
@@ -360,7 +378,7 @@
   },
   "877507|2026-I-NYCDOH-124943": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-15",
    "fid": "877507",
    "items": {
@@ -369,7 +387,7 @@
     "416.8(a)": "Not Corrected",
     "416.8(j)(3)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-010924",
     "2026-I-NYCDOH-056607",
@@ -381,13 +399,13 @@
   },
   "884907|2026-I-NYCDOH-125202": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-16",
    "fid": "884907",
    "items": {
     "416.2(d)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-011448",
     "2026-I-NYCDOH-050671",
@@ -400,7 +418,7 @@
   },
   "888590|2026-I-NYCDOH-125705": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-18",
    "fid": "888590",
    "items": {
@@ -412,7 +430,7 @@
     "416.5(r)": "Not Corrected",
     "416.7(l)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-011802",
     "2026-I-NYCDOH-029410",
@@ -426,7 +444,7 @@
   },
   "893794|2026-I-NYCDOH-123830": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-10",
    "fid": "893794",
    "items": {
@@ -434,7 +452,7 @@
     "416.2(a)(6)": "Not Corrected",
     "416.2(d)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-012227",
     "2026-I-NYCDOH-046786",
@@ -446,14 +464,14 @@
   },
   "899030|2026-I-NYCDOH-125820": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-18",
    "fid": "899030",
    "items": {
     "416.11(a)(7)": "Not Corrected",
     "416.15(c)(13)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-012624",
     "2026-I-NYCDOH-098808",
@@ -463,13 +481,13 @@
   },
   "940453|2026-I-NYCDOH-125584": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-17",
    "fid": "940453",
    "items": {
     "416.11(a)(1)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-016547",
     "2026-I-NYCDOH-070101",
@@ -480,7 +498,7 @@
   },
   "947119|2026-I-NYCDOH-124127": {
    "added": "2026-12-22",
-   "checks": 1,
+   "checks": 2,
    "date": "2026-12-11",
    "fid": "947119",
    "items": {
@@ -500,7 +518,7 @@
     "416.8(a)": "Not Corrected",
     "416.8(j)(3)": "Not Corrected"
    },
-   "last_checked": "2026-12-22T00:21:25+00:00",
+   "last_checked": "2026-12-22T02:25:18+00:00",
    "page_ids": [
     "2026-I-NYCDOH-017011",
     "2026-I-NYCDOH-033513",
