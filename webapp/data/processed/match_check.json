@@ -353,6 +353,76 @@
    "readable": 30,
    "sampled": 30,
    "unreadable": 0
+  },
+  "2026-12-23": {
+   "differ": 4,
+   "differing": [
+    {
+     "age_days": 0,
+     "diffs": [
+      {
+       "date": "2026-10-29",
+       "kind": "items_differ",
+       "ours": 0,
+       "state": 1,
+       "visit": "2026-I-NYCDOH-112666"
+      }
+     ],
+     "fid": "444354",
+     "visits": 4
+    },
+    {
+     "age_days": 1,
+     "diffs": [
+      {
+       "date": "2026-05-18",
+       "kind": "visit_not_at_state",
+       "visit": "2026-I-NYCDOH-051456"
+      }
+     ],
+     "fid": "736348",
+     "visits": 4
+    },
+    {
+     "age_days": 13,
+     "diffs": [
+      {
+       "date": "2026-12-22",
+       "kind": "visit_missing_here",
+       "visit": "2026-I-NYCDOH-126105"
+      }
+     ],
+     "fid": "797422",
+     "visits": 2
+    },
+    {
+     "age_days": 12,
+     "diffs": [
+      {
+       "date": "2026-10-26",
+       "kind": "items_differ",
+       "ours": 0,
+       "state": 9,
+       "visit": "2026-I-NYCDOH-111721"
+      }
+     ],
+     "fid": "879082",
+     "visits": 3
+    }
+   ],
+   "kinds": {
+    "items_differ": 2,
+    "visit_missing_here": 1,
+    "visit_not_at_state": 1
+   },
+   "listed": 7126,
+   "match": 26,
+   "open_under_later_clean": 120,
+   "readable": 30,
+   "sampled": 30,
+   "unreadable": 0,
+   "wording_only": 0,
+   "wording_only_list": []
   }
  }
 }
