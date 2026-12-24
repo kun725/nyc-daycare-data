@@ -121,7 +121,7 @@ def test_crawl_fills_prior_years_once_with_the_state_status_words(tmp_path, monk
     assert e["hist_empty"] == {"2023": 1}
     calls.clear()
     fo.scrape_profiles(delay=0)
-    assert [u.rsplit("year=", 1)[1] for u in calls if "year=" in u] == ["2023"]
+    assert [u.rsplit("year=", 1)[1] for u in calls if "GetInspectionHistory?" in u] == ["2023"]
     assert len(entry()["inspections"]) == 16
     assert entry()["hist_empty"] == {"2023": 1}      # the same day does not count twice
 
@@ -133,7 +133,7 @@ def test_an_empty_year_is_settled_only_by_a_second_empty_read_on_a_later_day(tmp
     clock[0] = dt.date(2026, 11, 28)
     calls.clear()
     fo.scrape_profiles(delay=0)
-    assert [u.rsplit("year=", 1)[1] for u in calls if "year=" in u] == ["2023"]
+    assert [u.rsplit("year=", 1)[1] for u in calls if "GetInspectionHistory?" in u] == ["2023"]
     assert entry()["hist_empty"] == {"2023": 2}
     clock[0] = dt.date(2026, 12, 12)
     calls.clear()

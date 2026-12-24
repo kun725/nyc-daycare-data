@@ -99,10 +99,37 @@ def compare(fid, entry, today, get, delay):
     listed = {v["id"]: v for v in visits if v["id"] and v["date"].startswith(year)}
     held = {i["id"]: i for i in (entry.get("inspections") or [])
             if i.get("id") and (i.get("date") or "").startswith(year)}
+    # Complaint inspections are listed on the state's Complaint History page,
+    # not on the history page (2026-12-24: every one we held was reported here
+    # as "not at the state", and one we did not hold was never noticed).
+    cmp_rows, cmp_dates = [], set()
+    try:
+        cpage = get(fo.CMP_TMPL.format(fid))
+        time.sleep(delay)
+        cmp_rows = [r for r in fo._parse_complaint_visits(cpage) if r["date"].startswith(year)]
+        cmp_dates = fo._complaint_dates(cpage)
+    except Exception:
+        pass
+    ours = [i for i in (entry.get("inspections") or [])
+            if (i.get("date") or "").startswith(year)]
+
+    def _held_for(row):
+        return next((i for i in ours if i.get("chk_id") == row["chk_id"]), None) or next(
+            (i for i in ours if fo._is_complaint(i) and i.get("date") == row["date"]), None)
+
+    cmp_held = [(r, _held_for(r)) for r in cmp_rows]
+    on_cmp_page = {id(i) for _r, i in cmp_held if i is not None}
     diffs = []
     for vid in sorted(set(listed) - set(held)):
         diffs.append({"kind": "visit_missing_here", "visit": vid, "date": listed[vid]["date"]})
+    for r, i in cmp_held:
+        if i is None:
+            diffs.append({"kind": "visit_missing_here", "visit": f"complaint {r['date']}",
+                          "date": r["date"]})
     for vid in sorted(set(held) - set(listed)):
+        if id(held[vid]) in on_cmp_page or (
+                fo._is_complaint(held[vid]) and held[vid].get("date") in cmp_dates):
+            continue
         diffs.append({"kind": "visit_not_at_state", "visit": vid, "date": held[vid].get("date")})
     both = sorted(set(listed) & set(held), key=lambda k: listed[k]["date"], reverse=True)
     for vid in both:
@@ -110,17 +137,22 @@ def compare(fid, entry, today, get, delay):
             diffs.append({"kind": "result_differs", "visit": vid, "date": listed[vid]["date"],
                           "ours": bool(held[vid].get("had_violation")),
                           "state": bool(listed[vid]["found"])})
-    for vid in [k for k in both if listed[k]["found"] and listed[k].get("chk_id")][:MAX_CITED]:
-        chk = get(fo.CHK_TMPL.format(listed[vid]["chk_id"], fid))
+    cited = [(vid, listed[vid]["chk_id"], listed[vid]["date"], held[vid])
+             for vid in both if listed[vid]["found"] and listed[vid].get("chk_id")]
+    cited += [(i.get("id") or f"complaint {r['date']}", r["chk_id"], r["date"], i)
+              for r, i in cmp_held if i is not None and r["found"]]
+    for vid, chk_id, vdate, ours_row in cited[:MAX_CITED]:
+        chk = get(fo.CHK_TMPL.format(chk_id, fid))
         time.sleep(delay)
-        blocks = fo._parse_violation_blocks(fo._checklist_segment(chk, vid))
+        blocks = fo._parse_violation_blocks(
+            fo._checklist_segment(chk, ours_row.get("id") or "", vdate))
         state_items = [(c, "Corrected on-Site" if onsite else (word or "Not Corrected"))
                        for c, _d, word, onsite in blocks]
-        our_items = [(v.get("code"), v.get("status")) for v in held[vid].get("violations") or []]
+        our_items = [(v.get("code"), v.get("status")) for v in ours_row.get("violations") or []]
         if not state_items and not our_items:
             continue                                 # not itemized on either side
         if sorted(c for c, _ in state_items) != sorted(c for c, _ in our_items):
-            diffs.append({"kind": "items_differ", "visit": vid, "date": listed[vid]["date"],
+            diffs.append({"kind": "items_differ", "visit": vid, "date": vdate,
                           "ours": len(our_items), "state": len(state_items)})
         elif _pairs(state_items) != _pairs(our_items):
             ours, theirs = dict(_pairs(our_items)), dict(_pairs(state_items))
@@ -129,7 +161,7 @@ def compare(fid, entry, today, get, delay):
                     both_fixed = ours.get(code) in FIXED_WORDS and theirs[code] in FIXED_WORDS
                     diffs.append({"kind": WORDING if both_fixed else "status_differs",
                                   "visit": vid,
-                                  "date": listed[vid]["date"], "code": code,
+                                  "date": vdate, "code": code,
                                   "ours": ours.get(code), "state": theirs[code]})
     age = None
     if entry.get("fetched_at"):

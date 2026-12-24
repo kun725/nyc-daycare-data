@@ -148,7 +148,7 @@ def test_the_old_flag_is_retired_when_every_page_was_read_and_nothing_is_open(
     fo.scrape_profiles(delay=0, refresh_days=14)          # jumps the window, once
     out = capsys.readouterr().out
     assert "old uncorrected flag: 1 providers" in out
-    assert sorted(u.rsplit("year=", 1)[1] for u in calls if "year=" in u) == ["2023", "2024", "2025"]
+    assert sorted(u.rsplit("year=", 1)[1] for u in calls if "GetInspectionHistory?" in u) == ["2023", "2024", "2025"]
     e = entry()
     assert e["open_basis"] == "derived_v2" and e["open_count"] == 0 and e["uncorrected"] == "None"
     assert "0 providers still counted from the old app's uncorrected flag" in out

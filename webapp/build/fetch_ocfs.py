@@ -287,7 +287,7 @@ def _years_due(entry, today):
     for y in range(today.year - 1, today.year - HISTORY_YEARS - 1, -1):
         if ((read.get(str(y)) or "") < f"{y + 1}{YEAR_SETTLE}" or _year_unconfirmed(entry, y)
                 or _year_holds_open(entry, y) or _year_holds_bare(entry, y)
-                or _flag_open(entry)):
+                or _year_holds_unitemized(entry, y) or _flag_open(entry)):
             due.append(y)
     return due
 
@@ -416,6 +416,203 @@ def _year_holds_bare(entry, y):
                for i in (entry.get("inspections") or []))
 
 
+# 2026-12-24: "not itemized" was final. A row marked so was never opened
+# again, whatever the reason the first read came back empty (see NO_GRID_MARK;
+# for the rest the cause is not established). 462 such rows on 369 listed
+# providers that day. Now a row marked so is read again: once as soon as its
+# page is next read, then every ITEMIZE_RECHECK_DAYS while its page is read.
+ITEMIZE_RECHECK_DAYS = 30
+
+
+def _unitemized(insp):
+    return bool(insp.get("had_violation") and insp.get("not_itemized"))
+
+
+def _itemize_due(insp, today):
+    return _unitemized(insp) and (insp.get("itemize_checked") or "") < (
+        today - _dt.timedelta(days=ITEMIZE_RECHECK_DAYS)).isoformat()
+
+
+def _itemize_unchecked(entry):
+    """Rows marked "not itemized" by a crawler that never asked twice."""
+    return [i for i in ((entry or {}).get("inspections") or [])
+            if _unitemized(i) and not i.get("itemize_checked")]
+
+
+def _year_holds_unitemized(entry, y):
+    return any((i.get("date") or "").startswith(str(y))
+               for i in _itemize_unchecked(entry))
+
+
+# 2026-12-24: the state's new app lists a complaint inspection on the
+# provider's Complaint History page, not on the Inspection History page. This
+# crawler read only the count from that page, so (a) no complaint inspection
+# after the old app went away (the newest we held was dated 2026-08-03) was
+# captured, and (b) the 132 we held from the old app were never read again:
+# 20 of them still showed an item as uncorrected. Read at the state that day,
+# 3 of 3: every item Corrected (736330, 213247, 902225), and the status word
+# on two had moved from "Investigation Pending" to "Substantiated".
+CMP_YEAR_TMPL = "https://hs.ocfs.ny.gov/dcfs/Search/GetComplaintHistory?id={}&year={}"
+NO_COMPLAINT_MARK = "no complaint history"
+
+
+def _is_complaint(insp):
+    return bool(insp.get("complaint") or "omplaint" in (insp.get("type") or ""))
+
+
+def _parse_complaint_visits(page):
+    """Complaint inspections from GetComplaintHistory:
+    [{date, type, found, chk_id}]. Same shape as the history page: each
+    visit's checklist link opens its block. type is the state's status word,
+    e.g. "Complaint (Substantiated)"."""
+    links = [(m.start(), m.group(1))
+             for m in _re.finditer(r'inspectionId=(\d+)', page)]
+    out = []
+    for k, (pos, chk_id) in enumerate(links):
+        end = links[k + 1][0] if k + 1 < len(links) else len(page)
+        p = _piped(page[pos:end])
+        d = _re.search(r"Complaint Date:\|?\s*(\d{2}/\d{2}/\d{4})", p)
+        if not d:
+            continue
+        f = _re.search(r"Violations found:\|?\s*(Yes|No)", p, _re.I)
+        s = _re.search(r"Complaint Status:\|?\s*([^|]{3,60})", p)
+        mm, dd, yy = d.group(1).split("/")
+        out.append({"date": f"{yy}-{mm}-{dd}",
+                    "type": (s.group(1).strip() if s else "Complaint"),
+                    "found": bool(f and f.group(1).lower() == "yes"),
+                    "chk_id": chk_id})
+    return out
+
+
+def _complaint_dates(page):
+    """Every complaint date the page prints, with or without a checklist link."""
+    return {f"{y}-{m}-{d}" for m, d, y in
+            _re.findall(r"Complaint Date:\|?\s*(\d{2})/(\d{2})/(\d{4})", _piped(page))}
+
+
+def _merge_complaint_visits(entry, rows, today, get_chk, chk_allow):
+    """Bring the complaint inspections the state lists into entry["inspections"].
+    A row we hold is matched by its checklist id, else by being the one
+    complaint visit we hold on that date, else by the Inspection ID its
+    checklist page prints. A held row gets the state's current status word,
+    and its items are read again while any is uncorrected or missing. A row we
+    do not hold is added as a new visit.
+    -> {"seen": ids and checklist ids matched, "new": n, "reread": n,
+        "cleared": n, "itemized": n}"""
+    insps = entry.setdefault("inspections", [])
+    out = {"seen": set(), "new": 0, "reread": 0, "cleared": 0, "itemized": 0}
+    for row in rows:
+        chk_id, date = row["chk_id"], row["date"]
+        held = next((i for i in insps if i.get("chk_id") == chk_id), None)
+        if held is None:
+            same_day = [i for i in insps if i.get("date") == date
+                        and _is_complaint(i) and not i.get("chk_id")]
+            if len(same_day) == 1:
+                held = same_day[0]
+        wants_page = row["found"] and (
+            held is None or _open_items(held) or _lacks_detail(held)
+            or held.get("details_pending") or _itemize_due(held, today))
+        page = None
+        if wants_page and chk_allow():
+            try:
+                page = get_chk(chk_id)
+            except Exception:
+                page = None
+        iid = _page_inspection_id(page) if page else ""
+        if held is None and iid:
+            held = next((i for i in insps if i.get("id") == iid), None)
+        blocks = []
+        if page is not None:
+            blocks = _parse_violation_blocks(
+                _checklist_segment(page, (held or {}).get("id") or iid, date))
+        if held is None:
+            insp = {"date": date, "type": row["type"], "id": iid,
+                    "result": "Violations Found" if row["found"] else "No Violations Found",
+                    "had_violation": row["found"], "violations": [],
+                    "chk_id": chk_id, "complaint": True}
+            if row["found"]:
+                if page is None:
+                    insp["details_pending"] = True
+                elif blocks:
+                    _apply_status_reread(insp, blocks, today)
+                else:
+                    insp["not_itemized"] = True
+                    insp["itemize_checked"] = today.isoformat()
+            insps.append(insp)
+            out["new"] += 1
+        else:
+            held["chk_id"] = chk_id
+            held["complaint"] = True
+            if row["type"] and held.get("type") != row["type"]:
+                held["type"] = row["type"]          # Pending -> Substantiated
+            if page is not None:
+                was_open = bool(_open_items(held))
+                was_blank = not held.get("violations")
+                cleared = _apply_status_reread(held, blocks, today)
+                held.pop("details_pending", None)
+                held.pop("not_listed", None)
+                if cleared is None:
+                    if was_blank:
+                        held["not_itemized"] = True
+                    if held.get("not_itemized"):
+                        held["itemize_checked"] = today.isoformat()
+                elif was_open:
+                    out["reread"] += 1
+                    out["cleared"] += cleared
+                elif was_blank:
+                    out["itemized"] += 1
+            insp = held
+        out["seen"].add(chk_id)
+        if insp.get("id"):
+            out["seen"].add(insp["id"])
+    return out
+
+
+# 2026-12-24: provider 259483. We held a Monitoring visit of 2026-11-24
+# (2026-I-NYCDOH-119568) with six items Not Corrected. The state now lists a
+# different visit on that date (…-124482), no violations, and the first is on
+# neither of its pages. A visit the state has taken down was kept here for
+# good, items and all. Now: a visit of the current year that a good read of
+# both pages does not list is noted; when a second read on a later day agrees
+# it is moved out of "inspections" into "withdrawn" (kept, never published).
+# Seen again in between, the note is dropped.
+GONE_CONFIRM = 2
+
+
+def _gone_pending(entry, today):
+    """Holds a visit seen missing once, and not yet looked for again today."""
+    return any((i.get("gone") or {}).get("last", "9") < today.isoformat()
+               for i in ((entry or {}).get("inspections") or []))
+
+
+def _note_gone(entry, this_year, seen, complaint_dates, today):
+    """Mark or withdraw current-year visits the state lists nowhere.
+    -> (noted_once, withdrawn_now)"""
+    keep, noted, out = [], 0, []
+    for i in entry.get("inspections") or []:
+        listed = (not i.get("id") or not (i.get("date") or "").startswith(this_year)
+                  or i["id"] in seen or (i.get("chk_id") and i["chk_id"] in seen)
+                  or (_is_complaint(i) and i.get("date") in complaint_dates))
+        if listed:
+            i.pop("gone", None)
+            keep.append(i)
+            continue
+        g = dict(i.get("gone") or {})
+        if g.get("last") != today.isoformat():
+            g = {"first": g.get("first") or today.isoformat(),
+                 "last": today.isoformat(), "reads": int(g.get("reads") or 0) + 1}
+        i["gone"] = g
+        if g["reads"] >= GONE_CONFIRM:
+            out.append(i)
+        else:
+            noted += 1
+            keep.append(i)
+    if out:
+        entry["inspections"] = keep
+        entry["withdrawn"] = (entry.get("withdrawn") or []) + out
+    return noted, len(out)
+
+
 # The old app was last readable on this day (the crawler moved to the new app
 # on 2026-09-10). Its flag cannot be about a visit posted after it.
 OLD_FLAG_LAST_READ = "2026-09-10"
@@ -460,18 +657,61 @@ def _parse_history_v2(page):
     return visits
 
 _CODE_RE = _re.compile(r"^\d{3}\.\d+")
-def _checklist_segment(page, want_id):
+
+# 2026-12-24. For some visits the state's page says "Checklist items were not
+# found for this inspection." and prints no grid and no Inspection ID, but it
+# still prints the "Summary of Violations" with every cited item and its
+# status. The slice below is keyed on the Inspection ID, so those pages came
+# back empty: the visit was stored as "not itemized" for good, and an item we
+# already held as uncorrected could never be read again. Read at the state
+# that day: 25 of 25 sampled visits we held as "not itemized" carry items
+# there (7 on a page of this kind), 5 of them with an item Not Corrected.
+NO_GRID_MARK = "Checklist items were not found"
+SUMMARY_MARK = "Summary of Violations"
+
+
+def _us_date(iso):
+    y, m, d = (iso or "").split("-")
+    return f"{m}/{d}/{y}"
+
+
+def _summary_segment(page, date=None):
+    """The Summary of Violations on a page with no grid. The page was opened
+    for one visit, so the summary is that visit's; it is still used only when
+    every "Date Cited" in it is one date, and the visit's own when we know it."""
+    at = page.find(SUMMARY_MARK)
+    if NO_GRID_MARK not in page or at < 0:
+        return ""
+    seg = page[at:]
+    cited = set(_re.findall(r"Date Cited\|(\d{2}/\d{2}/\d{4})", _piped(seg)))
+    if len(cited) != 1:
+        return ""
+    if date and cited != {_us_date(date)}:
+        return ""
+    return seg
+
+
+def _checklist_segment(page, want_id, date=None):
     """The checklist page carries EVERY visit's checklist; slice out the one
     whose Inspection ID matches, so items are never attributed across visits
-    (a blended parse pinned June's items on August in testing)."""
+    (a blended parse pinned June's items on August in testing). A page with no
+    grid at all carries no Inspection ID: see _summary_segment."""
     if not want_id:
-        return page
+        return _summary_segment(page, date) or page
     marks = [m.start() for m in _re.finditer(r"Inspection ID:", page)]
     for idx, start in enumerate(marks):
         end = marks[idx + 1] if idx + 1 < len(marks) else len(page)
         if want_id in page[start:start + 400]:
             return page[start:end]
+    if not marks:
+        return _summary_segment(page, date)
     return ""
+
+
+def _page_inspection_id(page):
+    """The Inspection ID a checklist page was opened for, when it prints one."""
+    ids = set(_re.findall(r"Inspection ID:\|?\|?([0-9A-Z-]{6,40})\|", _piped(page)))
+    return ids.pop() if len(ids) == 1 else ""
 
 _CHK_LABELS = ("Date Cited", "Regulation", "Regulation Description",
                "Compliance Status", "Corrected on-Site?", "Corrected on-Site")
@@ -678,13 +918,19 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         # window. After that crawl it is re-read on the normal cadence.
         stale_open = {f for f in fids
                       if _unchecked_open(cache.get(f))
-                      and not (cache.get(f) or {}).get("status_recheck")}
+                      and not ((cache.get(f) or {}).get("status_recheck")
+                               and (cache.get(f) or {}).get("complaints_read"))}
+        # Once per provider: a row an earlier crawler marked "not itemized".
+        # And a visit seen missing once is looked for again the next day.
+        unitemized = {f for f in fids if _itemize_unchecked(cache.get(f))}
+        gone_once = {f for f in fids if _gone_pending(cache.get(f), _tq)}
         on_flag = {f for f in fids
                    if _flag_open(cache.get(f))
                    and not (cache.get(f) or {}).get("detail_recheck")}
         fids = [f for f in fids
                 if ((cache.get(f) or {}).get("fetched_at") or "") < cutoff
-                or f in suspects or f in stale_open or f in on_flag]
+                or f in suspects or f in stale_open or f in on_flag
+                or f in unitemized or f in gone_once]
         print(f"due for crawl: {len(fids)} of {total_known} "
               f"(refresh window {refresh_days}d; {len(suspects)} hold a blank recent "
               f"year on one read and are re-read now)")
@@ -692,6 +938,9 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
               f"are crawled now for the state's current status")
         print(f"old uncorrected flag: {len(on_flag)} providers still counted from it "
               f"are crawled now, every year in the window")
+        print(f"stored as not itemized and never asked again: {len(unitemized)} providers "
+              f"are crawled now; {len(gone_once)} hold a visit the state did not list "
+              f"last time and are read again")
     # new/never-crawled first, then stalest
     def prio(f):
         e = cache.get(f) or {}
@@ -706,7 +955,8 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
     _bud_lock = threading.Lock()
     _bud = {"used": 0}
     _yr = {"read": 0, "failed": 0}
-    _st = {"reread": 0, "cleared": 0, "filled": 0}
+    _st = {"reread": 0, "cleared": 0, "filled": 0, "ni_read": 0, "ni_filled": 0,
+           "cmp_rows": 0, "cmp_new": 0, "gone_once": 0, "withdrawn": 0}
 
     def _chk_allow():
         # Checklist budget shared across workers; check-and-take under a lock.
@@ -745,7 +995,8 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         yr = {"read": 0, "failed": 0}
         years_ok = []
         years_blank = set()
-        for y in _years_due(entry, today):
+        _due = _years_due(entry, today)
+        for y in _due:
             try:
                 _ypage = _get_page(YEAR_TMPL.format(fid, y))
                 _yvis = _parse_history_v2(_ypage)
@@ -779,8 +1030,10 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                      if not i.get("id")}
         years_pending = set()
         recheck = {i["id"]: i for i in entry.get("inspections", [])
-                   if i.get("id") and i["id"] in _seen_now and _open_items(i)}
-        st = {"reread": 0, "cleared": 0, "filled": 0}
+                   if i.get("id") and i["id"] in _seen_now
+                   and (_open_items(i) or _itemize_due(i, today))}
+        st = {"reread": 0, "cleared": 0, "filled": 0, "ni_read": 0, "ni_filled": 0,
+              "cmp_rows": 0, "cmp_new": 0, "gone_once": 0, "withdrawn": 0}
         for v in visits:
             if v["id"] and v["id"] in known:
                 # Held already. If it carries an uncorrected item, ask the state
@@ -794,10 +1047,18 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                             _chk_page = _get_page(CHK_TMPL.format(v["chk_id"], fid))
                             _chk_local[v["chk_id"]] = _chk_page
                         time.sleep(delay)
+                        _was_ni = _unitemized(old)
                         cleared = _apply_status_reread(
-                            old, _parse_violation_blocks(_checklist_segment(_chk_page, v["id"])),
+                            old, _parse_violation_blocks(
+                                _checklist_segment(_chk_page, v["id"], v["date"])),
                             today)
-                        if cleared is not None:
+                        if _was_ni:
+                            # Asked again. Still nothing: the stamp spaces out
+                            # the next ask. Items: the row is itemized now.
+                            old["itemize_checked"] = today.isoformat()
+                            st["ni_read"] += 1
+                            st["ni_filled"] += 1 if cleared is not None else 0
+                        elif cleared is not None:
                             st["reread"] += 1
                             st["cleared"] += cleared
                     except Exception:
@@ -824,7 +1085,7 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                     if _chk_page is None:
                         _chk_page = _get_page(CHK_TMPL.format(v["chk_id"], fid))
                         _chk_local[v["chk_id"]] = _chk_page
-                    seg = _checklist_segment(_chk_page, v["id"])
+                    seg = _checklist_segment(_chk_page, v["id"], v["date"])
                     time.sleep(delay)
                     # Labeled per-violation blocks carry the state's own
                     # published status word — use it verbatim, never a
@@ -861,6 +1122,7 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                 # The state's checklist is officially "a partial list";
                 # this visit's citation isn't itemized in it.
                 insp["not_itemized"] = True
+                insp["itemize_checked"] = today.isoformat()
             if insp.get("details_pending"):
                 years_pending.add(v["date"][:4])
             entry["inspections"].append(insp)
@@ -868,6 +1130,44 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                 st["filled"] += 1 if insp["violations"] else 0
             else:
                 nv += 1
+        # Complaint inspections live on their own page (see CMP_YEAR_TMPL):
+        # this year's on the default page, an earlier year's on that year's,
+        # read whenever that year's history page is.
+        _cmp_seen, _cmp_dates, _cmp_ok = set(), set(), False
+        _cmp_page = None
+
+        def _get_chk(chk_id):
+            page = _chk_local.get(chk_id)
+            if page is None:
+                page = _get_page(CHK_TMPL.format(chk_id, fid))
+                _chk_local[chk_id] = page
+                time.sleep(delay)
+            return page
+
+        for y in [None] + list(_due):
+            try:
+                _cp = _get_page(CMP_TMPL.format(fid) if y is None
+                                else CMP_YEAR_TMPL.format(fid, y))
+                time.sleep(delay)
+                _rows = _parse_complaint_visits(_cp)
+                if not _rows and NO_COMPLAINT_MARK not in _cp.lower():
+                    raise ValueError("complaint page carries neither a complaint "
+                                     "nor the state's no-complaint sentence")
+            except Exception:
+                continue
+            if y is None:
+                _cmp_page, _cmp_ok = _cp, True
+            _cmp_dates |= _complaint_dates(_cp)
+            _m = _merge_complaint_visits(entry, _rows, today, _get_chk, _chk_allow)
+            _cmp_seen |= _m["seen"]
+            st["cmp_rows"] += len(_rows)
+            st["reread"] += _m["reread"]
+            st["cleared"] += _m["cleared"]
+            st["filled"] += _m["itemized"]
+            nv += _m["new"]
+            st["cmp_new"] += _m["new"]
+        if _cmp_ok:
+            entry["complaints_read"] = today.isoformat()
         # A held cited visit with no item list that a page read just now does
         # not list: the state no longer publishes it. Say so on the row, so the
         # year stops being asked for on its account. Nothing is removed.
@@ -876,9 +1176,17 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
             _read_ok.add(this_year)
         for i in entry["inspections"]:
             if (i.get("id") and _lacks_detail(i) and not i.get("not_listed")
-                    and i["id"] not in _seen_now
+                    and i["id"] not in _seen_now and i["id"] not in _cmp_seen
+                    and not _is_complaint(i)
                     and (i.get("date") or "")[:4] in _read_ok):
                 i["not_listed"] = today.isoformat()
+        # A visit of this year on neither page, on a read where both pages
+        # answered properly (see GONE_CONFIRM).
+        if not entry.get("history_unreadable") and _cmp_ok:
+            _g1, _g2 = _note_gone(entry, this_year, _seen_now | _cmp_seen,
+                                  _cmp_dates, today)
+            st["gone_once"] += _g1
+            st["withdrawn"] += _g2
         # A year counts as read only when every cited visit in it has its
         # detail; otherwise it stays due and the pending visits are retried.
         if years_ok:
@@ -952,11 +1260,8 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                                     "; ".join(sorted(latest_open)))
             entry["open_basis"] = "derived_v2"   # not a state-published total
         entry.update({k: v for k, v in info.items() if v is not None})
-        try:
-            entry["complaints"] = _parse_complaints_v2(_get_page(CMP_TMPL.format(fid)))
-            time.sleep(delay)
-        except Exception:
-            pass
+        if _cmp_page is not None:
+            entry["complaints"] = _parse_complaints_v2(_cmp_page)
         # Self-reported open slots + hours flags (new in the state's app;
         # each carries its own self-reported as-of date for display).
         try:
@@ -972,9 +1277,8 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         with _bud_lock:
             _yr["read"] += yr["read"]
             _yr["failed"] += yr["failed"]
-            _st["reread"] += st["reread"]
-            _st["cleared"] += st["cleared"]
-            _st["filled"] += st["filled"]
+            for _k in _st:
+                _st[_k] += st[_k]
         return entry, nv
 
     # Wave-based submission: the main thread owns every cache write and
@@ -1082,6 +1386,18 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
           f"{sum(1 for e in _crawled for i in (e.get('inspections') or []) if _bare_cited(i))} "
           f"still without one; {sum(1 for e in _crawled if _flag_open(e))} providers still "
           f"counted from the old app's uncorrected flag.")
+    _ni = [i for e in _crawled for i in (e.get("inspections") or []) if _unitemized(i)]
+    print(f"not itemized: {_st['ni_read']} held rows read again this run, "
+          f"{_st['ni_filled']} got their items; {len(_ni)} still stored that way, "
+          f"{sum(1 for i in _ni if not i.get('itemize_checked'))} of them never asked again.")
+    print(f"complaint visits: {_st['cmp_rows']} listed on the state's complaint pages read "
+          f"this run, {_st['cmp_new']} new here; "
+          f"{sum(1 for e in _crawled for i in (e.get('inspections') or []) if _is_complaint(i))} "
+          f"held; {sum(1 for e in _crawled if not e.get('complaints_read'))} providers' "
+          f"complaint page not read yet.")
+    print(f"withdrawn by the state: {_st['withdrawn']} visits moved off this run, "
+          f"{_st['gone_once']} seen missing once; "
+          f"{sum(len(e.get('withdrawn') or []) for e in _crawled)} held as withdrawn.")
     # Coverage of the prior-year window, counted over the whole cache so the
     # number is the state of the data, not of this run.
     _tdy = _today()
