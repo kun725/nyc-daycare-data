@@ -489,6 +489,34 @@
      "visits": 3
     }
    ]
+  },
+  "2026-12-25": {
+   "differ": 1,
+   "differing": [
+    {
+     "age_days": 14,
+     "diffs": [
+      {
+       "date": "2026-12-23",
+       "kind": "visit_missing_here",
+       "visit": "2026-I-NYCDOH-126472"
+      }
+     ],
+     "fid": "932991",
+     "visits": 3
+    }
+   ],
+   "kinds": {
+    "visit_missing_here": 1
+   },
+   "listed": 7131,
+   "match": 29,
+   "open_under_later_clean": 49,
+   "readable": 30,
+   "sampled": 30,
+   "unreadable": 0,
+   "wording_only": 0,
+   "wording_only_list": []
   }
  }
 }
