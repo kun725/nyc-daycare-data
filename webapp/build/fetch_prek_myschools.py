@@ -147,7 +147,9 @@ def fetch_process(pid, tag):
     ok = total is None or len(sites) >= total
     print(f"  {tag}: {len(sites)} sites{f' (API count {total})' if total is not None else ''}"
           f"{'' if ok else ' — INCOMPLETE'}")
-    return sites, ok
+    # Third value: the API stated its own count and the pull met it. `ok` is
+    # also true when the API states no count at all, which proves nothing.
+    return sites, ok, (total is not None and ok)
 
 
 # ── Mint raw records for DOE directory sites with no page (2026-09-10) ──────
@@ -275,13 +277,89 @@ def shrink_reason(new_n, held_n, complete):
     return None
 
 
+# ── A smaller directory the DOE really published (2026-12-26) ───────────────
+# The 90% rule above cannot tell a pull that stopped early from a directory
+# the DOE cut. On 2026-12-18 the DOE's own count fell from 2,502 Pre-K and
+# about 4,800 3-K rows to 1,836 and 3,482 (7,285 unique sites to 3,828). Every
+# capture from then to 12-26, 27 in a row, pulled exactly that, complete, and
+# every one was refused, so the sidecar stayed at 12-17 and 831 program pages
+# went on saying "listed in the DOE's current directory" about programs the
+# DOE no longer listed. All 3,457 sites that left carried no seat figures.
+#
+# So a reduced directory is held back once and then believed: it replaces the
+# sidecar when every process returned the count the API itself stated, AND a
+# pull on an EARLIER UTC day saw the same reduced size (within 2%) against the
+# same held copy. A pull that stops early does not repeat its size to within
+# 2% a day later with the API's count met both times; a real cut does.
+# The first sighting is kept in a small file beside the sidecar, committed
+# with the capture, so the next run (another runner, another day) can read it.
+PENDING = OUT[:-len(".json")] + "_pending.json"
+CONFIRM_TOLERANCE = 0.02
+
+
+def _utc_today():
+    import datetime as dt
+    return dt.datetime.now(dt.timezone.utc).date().isoformat()
+
+
+def _load_pending(path=None):
+    try:
+        with open(path or PENDING, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _save_pending(pending, path=None):
+    path = path or PENDING
+    if pending is None:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(pending, fh, ensure_ascii=False, indent=1)
+
+
+def confirm_shrink(pending, new_n, held_n, counted, today):
+    """Decide a pull that shrink_reason refused. Returns (accept, pending, why).
+
+    `counted` is True only when every process met the count its API stated.
+    `today` is the UTC date as YYYY-MM-DD. The returned pending is what must
+    be on disk after this run (None = no file).
+    """
+    if not counted:
+        # Proves nothing either way: neither confirms nor resets a sighting.
+        return False, pending, ("a pull that did not meet the API's own count "
+                                "cannot confirm a smaller directory")
+    same = (isinstance(pending, dict)
+            and pending.get("held") == held_n
+            and pending.get("sites")
+            and abs(new_n - pending["sites"]) <= CONFIRM_TOLERANCE * pending["sites"])
+    if not same:
+        fresh = {"first_seen": today, "last_seen": today, "sites": new_n,
+                 "held": held_n, "pulls": 1}
+        return False, fresh, (f"first complete pull at this size ({new_n} sites against "
+                              f"{held_n} held); it replaces the held copy if a complete "
+                              "pull on a later day matches it")
+    seen = dict(pending, last_seen=today, pulls=int(pending.get("pulls") or 0) + 1)
+    if str(pending.get("first_seen")) < today:
+        return True, None, (f"the DOE's own count has held at this size since "
+                            f"{pending.get('first_seen')} ({seen['pulls']} complete pulls)")
+    return False, seen, (f"same size as the pull earlier today ({seen['pulls']} complete "
+                         "pulls); waiting for one on a later day")
+
+
 def main():
-    all_sites, complete = [], True
+    all_sites, complete, counted = [], True, True
     for pid, tag in PROCESSES.items():
         print(f"[myschools] fetching process {pid} ({tag}) …")
-        got, ok = fetch_process(pid, tag)
+        got, ok, met = fetch_process(pid, tag)
         all_sites.extend(got)
         complete = complete and ok
+        counted = counted and met
     if len(all_sites) < 500:
         print(f"[myschools] only {len(all_sites)} sites — refusing to overwrite "
               "the sidecar with a suspiciously small result")
@@ -318,12 +396,23 @@ def main():
         for scalar in ("process", "seats", "applicants", "seats_filled"):
             m.pop(scalar, None)
 
-    reason = shrink_reason(len(sites_by_key), _held_site_count(OUT), complete)
-    if reason:
-        print(f"[myschools] KEEPING THE EXISTING SIDECAR: {reason}")
-        sys.exit(0)
-
     import datetime as dt
+    held_n = _held_site_count(OUT)
+    reason = shrink_reason(len(sites_by_key), held_n, complete)
+    if reason:
+        today = _utc_today()
+        accept, pending, why = confirm_shrink(_load_pending(), len(sites_by_key),
+                                              held_n, complete and counted, today)
+        _save_pending(pending)
+        if not accept:
+            print(f"[myschools] KEEPING THE EXISTING SIDECAR: {reason}")
+            print(f"[myschools] smaller directory not accepted yet: {why}")
+            sys.exit(0)
+        print(f"[myschools] ACCEPTING A SMALLER DIRECTORY: {len(sites_by_key)} sites "
+              f"replace {held_n} held; {why}")
+    else:
+        _save_pending(None)
+
     json.dump({"fetched": dt.datetime.now(dt.timezone.utc).isoformat(),
                "complete": complete,
                "year": next((s.get("year") for s in all_sites if s.get("year")), None),
