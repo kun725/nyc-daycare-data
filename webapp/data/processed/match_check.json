@@ -585,6 +585,37 @@
    "unreadable": 0,
    "wording_only": 0,
    "wording_only_list": []
+  },
+  "2026-12-27": {
+   "differ": 0,
+   "differing": [],
+   "kinds": {
+    "wording_differs": 1
+   },
+   "listed": 7133,
+   "match": 29,
+   "open_under_later_clean": 52,
+   "readable": 30,
+   "sampled": 30,
+   "unreadable": 0,
+   "wording_only": 1,
+   "wording_only_list": [
+    {
+     "age_days": 2,
+     "diffs": [
+      {
+       "code": "416.5(y)",
+       "date": "2026-02-11",
+       "kind": "wording_differs",
+       "ours": "Corrected",
+       "state": "Corrected on-Site",
+       "visit": "2026-I-NYCDOH-011527"
+      }
+     ],
+     "fid": "885716",
+     "visits": 2
+    }
+   ]
   }
  }
 }
