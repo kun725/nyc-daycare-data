@@ -616,6 +616,51 @@
      "visits": 2
     }
    ]
+  },
+  "2026-12-28": {
+   "differ": 1,
+   "differing": [
+    {
+     "age_days": 7,
+     "diffs": [
+      {
+       "date": "2026-12-18",
+       "kind": "visit_missing_here",
+       "visit": "2026-I-NYCDOH-125766"
+      }
+     ],
+     "fid": "825982",
+     "visits": 5
+    }
+   ],
+   "kinds": {
+    "visit_missing_here": 1,
+    "wording_differs": 1
+   },
+   "listed": 7133,
+   "match": 28,
+   "open_under_later_clean": 53,
+   "readable": 30,
+   "sampled": 30,
+   "unreadable": 0,
+   "wording_only": 1,
+   "wording_only_list": [
+    {
+     "age_days": 4,
+     "diffs": [
+      {
+       "code": "416.5(a)",
+       "date": "2026-07-28",
+       "kind": "wording_differs",
+       "ours": "Corrected",
+       "state": "Corrected on-Site",
+       "visit": "2026-I-NYCDOH-026144"
+      }
+     ],
+     "fid": "754955",
+     "visits": 3
+    }
+   ]
   }
  }
 }
