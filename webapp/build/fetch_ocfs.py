@@ -891,6 +891,30 @@ def _parse_complaints_v2(page):
     dates = _re.findall(r"(\d{2}/\d{2}/\d{4})", p)
     return {"count": max(len(dates), 1) if dates else None}
 
+# A provider's complaint inspections are read when the provider is crawled, and a
+# provider is crawled once per refresh window. On a day when few are due the
+# crawl ends early while thousands of complaint pages are still unread
+# (2026-12-27: 15 due, 3,821 unread). A short queue is filled up to this many
+# providers from the unread ones. 0 turns it off.
+COMPLAINT_TOPUP = int(os.environ.get("OCFS_COMPLAINT_TOPUP", "300"))
+
+
+def _complaint_topup(due, all_fids, cache, fill_to):
+    """Providers to add to a short crawl queue: already crawled once, complaint
+    page never read, not already due; the longest-unread first. Empty when the
+    queue already holds `fill_to` or more."""
+    room = fill_to - len(due)
+    if room <= 0:
+        return []
+    have = set(due)
+    unread = [f for f in all_fids
+              if f not in have
+              and (cache.get(f) or {}).get("fetched_at")
+              and not (cache.get(f) or {}).get("complaints_read")]
+    unread.sort(key=lambda f: (cache[f].get("fetched_at") or "", f))
+    return unread[:room]
+
+
 def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                     refresh_days=None, time_budget_min=None, workers=1):
     cache = {}
@@ -912,6 +936,7 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         cutoff = (_dt.datetime.now(_dt.timezone.utc)
                   - _dt.timedelta(days=refresh_days)).isoformat()
         total_known = len(fids)
+        _all_fids = list(fids)
         _tq = _today()
         suspects = {f for f in fids if _suspect_empty(cache.get(f), rec_of.get(f), _tq)}
         # Once per provider: an uncorrected item never read again jumps the
@@ -941,6 +966,11 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         print(f"stored as not itemized and never asked again: {len(unitemized)} providers "
               f"are crawled now; {len(gone_once)} hold a visit the state did not list "
               f"last time and are read again")
+        _extra = _complaint_topup(fids, _all_fids, cache, COMPLAINT_TOPUP)
+        fids += _extra
+        print(f"complaint page top-up: {len(_extra)} providers whose complaint page "
+              f"was never read are added to this run (a queue under {COMPLAINT_TOPUP} "
+              f"is filled to it)")
     # new/never-crawled first, then stalest
     def prio(f):
         e = cache.get(f) or {}
