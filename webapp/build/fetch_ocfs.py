@@ -613,6 +613,51 @@ def _note_gone(entry, this_year, seen, complaint_dates, today):
     return noted, len(out)
 
 
+# 2026-12-29: provider 932097. We held a Self-Report visit of 2026-08-17
+# (2026-I-NYCDOH-071411) as "Violations Found" with two items Not Corrected.
+# The state's history page now lists that same visit with "Violations found:
+# No" and its checklist carries no item. The re-read kept what we held, because
+# a read that yields no item changes nothing (that rule protects a held record
+# from a page that failed to load). So the two items stayed on our page as
+# open, under a later clean inspection, for good.
+#
+# The history page saying "No" is the state's own statement about the visit,
+# not a missing page. When it says so AND the checklist was read and carries no
+# item, the visit is noted; when a second read on a later day agrees, the items
+# are moved off the visit into "retracted" (kept, never published) and the
+# visit reads "No Violations Found". If the state lists violations again in
+# between, the note is dropped.
+NOCITE_CONFIRM = 2
+
+
+def _nocite_pending(entry, today):
+    """Holds a visit the state listed without violations once, not yet read again today."""
+    return any((i.get("no_cite") or {}).get("last", "9") < today.isoformat()
+               for i in ((entry or {}).get("inspections") or []))
+
+
+def _note_no_cite(insp, today):
+    """The state lists this held, cited visit with no violations and no item.
+    -> "noted" on the first such read, "retracted" when a later day confirms it."""
+    g = dict(insp.get("no_cite") or {})
+    if g.get("last") != today.isoformat():
+        g = {"first": g.get("first") or today.isoformat(),
+             "last": today.isoformat(), "reads": int(g.get("reads") or 0) + 1}
+    insp["no_cite"] = g
+    if g["reads"] < NOCITE_CONFIRM:
+        return "noted"
+    insp["retracted"] = {"on": today.isoformat(), "first_seen": g["first"],
+                         "result": insp.get("result"),
+                         "items": insp.get("violations") or []}
+    insp["violations"] = []
+    insp["result"] = "No Violations Found"
+    insp["had_violation"] = False
+    insp["status_checked"] = today.isoformat()
+    for k in ("no_cite", "not_itemized", "itemize_checked", "details_pending", "not_listed"):
+        insp.pop(k, None)
+    return "retracted"
+
+
 # The old app was last readable on this day (the crawler moved to the new app
 # on 2026-09-10). Its flag cannot be about a visit posted after it.
 OLD_FLAG_LAST_READ = "2026-09-10"
@@ -949,13 +994,18 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         # And a visit seen missing once is looked for again the next day.
         unitemized = {f for f in fids if _itemize_unchecked(cache.get(f))}
         gone_once = {f for f in fids if _gone_pending(cache.get(f), _tq)}
+        # Once per provider: a held uncorrected item that an earlier re-read left
+        # untouched (the read yielded no item) is read again under the rule above.
+        nocite_once = {f for f in fids if _nocite_pending(cache.get(f), _tq)
+                       or (_unchecked_open(cache.get(f))
+                           and not (cache.get(f) or {}).get("nocite_recheck"))}
         on_flag = {f for f in fids
                    if _flag_open(cache.get(f))
                    and not (cache.get(f) or {}).get("detail_recheck")}
         fids = [f for f in fids
                 if ((cache.get(f) or {}).get("fetched_at") or "") < cutoff
                 or f in suspects or f in stale_open or f in on_flag
-                or f in unitemized or f in gone_once]
+                or f in unitemized or f in gone_once or f in nocite_once]
         print(f"due for crawl: {len(fids)} of {total_known} "
               f"(refresh window {refresh_days}d; {len(suspects)} hold a blank recent "
               f"year on one read and are re-read now)")
@@ -966,6 +1016,8 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         print(f"stored as not itemized and never asked again: {len(unitemized)} providers "
               f"are crawled now; {len(gone_once)} hold a visit the state did not list "
               f"last time and are read again")
+        print(f"listed without violations last time: {len(nocite_once)} providers hold a "
+              f"cited visit the state showed with none and are read again")
         _extra = _complaint_topup(fids, _all_fids, cache, COMPLAINT_TOPUP)
         fids += _extra
         print(f"complaint page top-up: {len(_extra)} providers whose complaint page "
@@ -986,7 +1038,8 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
     _bud = {"used": 0}
     _yr = {"read": 0, "failed": 0}
     _st = {"reread": 0, "cleared": 0, "filled": 0, "ni_read": 0, "ni_filled": 0,
-           "cmp_rows": 0, "cmp_new": 0, "gone_once": 0, "withdrawn": 0}
+           "cmp_rows": 0, "cmp_new": 0, "gone_once": 0, "withdrawn": 0,
+              "nocite_once": 0, "retracted": 0}
 
     def _chk_allow():
         # Checklist budget shared across workers; check-and-take under a lock.
@@ -1063,7 +1116,8 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                    if i.get("id") and i["id"] in _seen_now
                    and (_open_items(i) or _itemize_due(i, today))}
         st = {"reread": 0, "cleared": 0, "filled": 0, "ni_read": 0, "ni_filled": 0,
-              "cmp_rows": 0, "cmp_new": 0, "gone_once": 0, "withdrawn": 0}
+              "cmp_rows": 0, "cmp_new": 0, "gone_once": 0, "withdrawn": 0,
+              "nocite_once": 0, "retracted": 0}
         for v in visits:
             if v["id"] and v["id"] in known:
                 # Held already. If it carries an uncorrected item, ask the state
@@ -1078,10 +1132,16 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                             _chk_local[v["chk_id"]] = _chk_page
                         time.sleep(delay)
                         _was_ni = _unitemized(old)
-                        cleared = _apply_status_reread(
-                            old, _parse_violation_blocks(
-                                _checklist_segment(_chk_page, v["id"], v["date"])),
-                            today)
+                        _blocks = _parse_violation_blocks(
+                            _checklist_segment(_chk_page, v["id"], v["date"]))
+                        cleared = _apply_status_reread(old, _blocks, today)
+                        if _blocks or v["found"]:
+                            old.pop("no_cite", None)
+                        elif _open_items(old):
+                            # The history page says this visit found nothing and
+                            # the checklist, read just now, carries no item.
+                            _nc = _note_no_cite(old, today)
+                            st["nocite_once" if _nc == "noted" else "retracted"] += 1
                         if _was_ni:
                             # Asked again. Still nothing: the stamp spaces out
                             # the next ask. Items: the row is itemized now.
@@ -1249,6 +1309,7 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         has_legacy = bool(entry.get("uncorrected") is not None
                           and entry.get("open_basis") != "derived_v2")
         entry["status_recheck"] = today.isoformat()
+        entry["nocite_recheck"] = today.isoformat()   # read under the NOCITE rule at least once
         # The old app's total is its word on the day that app was last read
         # (September 2026 at the latest). Once every uncorrected item we hold
         # has been read again from the state's current page, the items carry
@@ -1425,6 +1486,11 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
           f"{sum(1 for e in _crawled for i in (e.get('inspections') or []) if _is_complaint(i))} "
           f"held; {sum(1 for e in _crawled if not e.get('complaints_read'))} providers' "
           f"complaint page not read yet.")
+    print(f"citations removed by the state: {_st['retracted']} held visits now read "
+          f"'No Violations Found' (their items moved off) this run, "
+          f"{_st['nocite_once']} seen that way once; "
+          f"{sum(1 for e in _crawled for i in (e.get('inspections') or []) if i.get('retracted'))} "
+          f"held with items moved off.")
     print(f"withdrawn by the state: {_st['withdrawn']} visits moved off this run, "
           f"{_st['gone_once']} seen missing once; "
           f"{sum(len(e.get('withdrawn') or []) for e in _crawled)} held as withdrawn.")
