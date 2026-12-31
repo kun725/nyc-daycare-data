@@ -960,6 +960,33 @@ def _complaint_topup(due, all_fids, cache, fill_to):
     return unread[:room]
 
 
+# 2026-12-31: an item the state has since marked Corrected stayed "Not
+# Corrected" here until the provider's turn in the refresh window came round,
+# up to 14 days (match check 2026-12-31, provider 938874: read Not Corrected
+# on 12-29, Corrected at the state on 12-31). 603 listed providers held such
+# an item that day. Room left in a short queue after the complaint top-up goes
+# to them once their last read is this many days old. 0 turns it off.
+OPEN_REREAD_DAYS = int(os.environ.get("OCFS_OPEN_REREAD_DAYS", "3"))
+
+
+def _open_topup(due, all_fids, cache, fill_to, min_days, now=None):
+    """Providers to add to a short crawl queue: holding an uncorrected item,
+    last read `min_days` or more days ago, not already due; the longest-unread
+    first. Empty when the queue already holds `fill_to` or more."""
+    room = fill_to - len(due)
+    if min_days <= 0 or room <= 0:
+        return []
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    cutoff = (now - _dt.timedelta(days=min_days)).isoformat()
+    have = set(due)
+    held = [f for f in all_fids
+            if f not in have
+            and "" < ((cache.get(f) or {}).get("fetched_at") or "") < cutoff
+            and any(_open_items(i) for i in (cache[f].get("inspections") or []))]
+    held.sort(key=lambda f: (cache[f].get("fetched_at") or "", f))
+    return held[:room]
+
+
 def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
                     refresh_days=None, time_budget_min=None, workers=1):
     cache = {}
@@ -1023,6 +1050,10 @@ def scrape_profiles(limit=None, delay=2.0, checklist_budget=2500,
         print(f"complaint page top-up: {len(_extra)} providers whose complaint page "
               f"was never read are added to this run (a queue under {COMPLAINT_TOPUP} "
               f"is filled to it)")
+        _open_extra = _open_topup(fids, _all_fids, cache, COMPLAINT_TOPUP, OPEN_REREAD_DAYS)
+        fids += _open_extra
+        print(f"open item top-up: {len(_open_extra)} providers holding an uncorrected item, "
+              f"last read {OPEN_REREAD_DAYS} or more days ago, are added to this run")
     # new/never-crawled first, then stalest
     def prio(f):
         e = cache.get(f) or {}
