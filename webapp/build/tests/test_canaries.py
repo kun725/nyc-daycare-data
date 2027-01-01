@@ -99,6 +99,37 @@ def _require_provider_page(html, who):
                     f"({len(html)} bytes) — upstream block, not source drift")
 
 
+def _recent_visits(pid, want=3, today=None):
+    """A provider's newest visits, read the way the state publishes them.
+
+    The history route with no year answers for the CURRENT calendar year only.
+    On 2027-01-01 it said "no inspection history to view for the selected
+    year" for a provider with five visits in 2026, and this canary, which read
+    that one page and wanted three visits, failed while the source was fine.
+    So: the default page must carry a visit or the state's own no-history
+    sentence (anything else is an error page and still fails), and when the
+    new year is thin the prior years' own pages make up the count, newest
+    first, the same pages the crawl reads.
+    """
+    import datetime
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    page = _get(fo.HIST_TMPL.format(pid))
+    visits = fo._parse_history_v2(page)
+    assert visits or fo.NO_HISTORY_MARK in page.lower(), (
+        "the history page carries neither a visit nor the state's "
+        "no-history sentence: the route or the markup changed")
+    for back in range(1, fo.HISTORY_YEARS + 1):
+        if len(visits) >= want:
+            break
+        ypage = _get(fo.YEAR_TMPL.format(pid, today.year - back))
+        yvis = fo._parse_history_v2(ypage)
+        assert yvis or fo.NO_HISTORY_MARK in ypage.lower(), (
+            f"the {today.year - back} history page carries neither a visit "
+            "nor the state's no-history sentence")
+        visits += yvis
+    return visits
+
+
 def test_ocfs_profile_app_alive():
     """The consumer app's three core routes parse for a known provider —
     this is the canary that would have caught both route migrations."""
@@ -110,7 +141,7 @@ def test_ocfs_profile_app_alive():
     # so it alone must not decide whether the pipeline is healthy.
     assert info.get("email") or info.get("contact_name"), info
     assert isinstance(info.get("administers_medication"), bool), info
-    visits = fo._parse_history_v2(_get(fo.HIST_TMPL.format("71348")))
+    visits = _recent_visits("71348")
     assert len(visits) >= 3 and all(v["date"] for v in visits)
     with_chk = [v for v in visits if v["chk_id"]]
     assert with_chk, "no checklist links found — markup changed"
