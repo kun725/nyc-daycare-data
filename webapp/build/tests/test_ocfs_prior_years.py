@@ -301,7 +301,10 @@ def test_a_day_of_error_pages_stops_the_crawl_loudly(tmp_path, monkeypatch, caps
     (tmp_path / "cache.json").write_text(json.dumps(cache), encoding="utf-8")
     monkeypatch.setattr(fo, "OUT", str(tmp_path / "reg.json"))
     monkeypatch.setattr(fo, "PROFILE_CACHE", str(tmp_path / "cache.json"))
-    monkeypatch.setattr(fo, "_today", lambda: dt.datetime.now(dt.timezone.utc).date())
+    # Pinned: the fixture's visits and year stamps describe late 2026. On the real
+    # clock this failed from 2027-01-01, when 2026 became an unread prior year and
+    # the crawl stopped on the per-year check first (same exit 3, another message).
+    monkeypatch.setattr(fo, "_today", lambda: dt.date(2026, 12, 1))
     monkeypatch.setattr(fo, "_get_page", lambda url, *a, **k:
                         "<p>An error occurred while processing your request.</p>")
     with pytest.raises(SystemExit) as ex:
