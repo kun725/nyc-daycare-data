@@ -821,6 +821,19 @@
    "unreadable": 0,
    "wording_only": 0,
    "wording_only_list": []
+  },
+  "2027-01-02": {
+   "differ": 0,
+   "differing": [],
+   "kinds": {},
+   "listed": 7132,
+   "match": 30,
+   "open_under_later_clean": 56,
+   "readable": 30,
+   "sampled": 30,
+   "unreadable": 0,
+   "wording_only": 0,
+   "wording_only_list": []
   }
  }
 }
